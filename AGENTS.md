@@ -28,6 +28,7 @@ One AeroSpace workspace per ticket, named after its key. Everything else lives o
 - Machine settings are in `~/.config/sluis/config.json` (flow adapter and its paths, `agentCommand`, `browserApp`). Never commit that file's contents: it holds local paths.
 - Tab state is `~/.sluis/tabs.json`; each tab's context file is `~/.sluis/context/<KEY>.md`, passed to the terminal as `SLUIS_CONTEXT`.
 - The order of `openTab` matters: the workspace is focused first, so the new windows land on it.
+- A Claude session in a tab gets its context through a `SessionStart` hook that runs `sluis session-context`; the hook entry lives in the protected `~/.claude/settings.json`. Keep that command silent when `SLUIS_CONTEXT` is unset and keep it reading only the context folder.
 - `tabs --alfred` must stay fast (Alfred reruns it every second): it reads local files only, never the tracker.
 
 Every commit and every push runs `pnpm check` first (`.githooks/pre-commit` and `.githooks/pre-push`, switched on by `pnpm install`). `lint-fixtures/` breaks rules on purpose for the architecture test; normal lint ignores it, so never put real code there. It checks the files as they are on disk, not only what is staged. Never commit with `--no-verify`.

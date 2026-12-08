@@ -7,13 +7,14 @@ import type { FlowStage } from '../ports/flow';
 
 import { alfredItems, stageBar } from './alfred';
 import { loadHubConfig } from './config';
-import { closeChecks, closeTab, createHub, goToTab, listTabs, openTab } from './hub';
+import { closeChecks, closeTab, createHub, goToTab, listTabs, openTab, sessionContext } from './hub';
 import { approvalStore, createFlow } from './setup';
 
 const USAGE = [
   'usage: sluis open <ticket>               open or switch to the ticket\'s tab',
   '       sluis go <1-9>                    switch to the tab at that place in the list',
   '       sluis tabs [--json | --alfred [query]]',
+  '       sluis session-context              SessionStart hook: the tab context of $SLUIS_CONTEXT',
   '       sluis close <ticket> [--force]    close the tab and its windows; asks first when work is left',
   '       sluis close <ticket> --check      print what closing would warn about, as JSON',
   `       sluis approve <${GATES.join('|')}> <ticket-or-branch>`,
@@ -73,6 +74,17 @@ function close(ticket: string, force: boolean): number {
   return 0;
 }
 
+function printSessionContext(): number {
+  const file = process.env.SLUIS_CONTEXT;
+  if (file === undefined || file === '') return 0;
+  const context = sessionContext(createHub(loadHubConfig()), file);
+  if (context === undefined) return 0;
+  console.log(
+    JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: context } }),
+  );
+  return 0;
+}
+
 function tabs(mode: string | undefined, query: string | undefined): number {
   const views = listTabs(createHub(loadHubConfig()));
   if (mode === '--json') {
@@ -98,6 +110,7 @@ function run(args: string[]): number {
     console.log(openTab(createHub(loadHubConfig()), first.toUpperCase()));
     return 0;
   }
+  if (command === 'session-context') return printSessionContext();
   if (command === 'go' && first !== undefined && /^[1-9]$/.test(first)) {
     console.log(goToTab(createHub(loadHubConfig()), Number(first)));
     return 0;

@@ -1,0 +1,40 @@
+{
+  "name": "sluis",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/app/main.cjs",
+  "bin": {
+    "sluis": "./dist/main.mjs"
+  },
+  "scripts": {
+    "sluis": "tsx src/cli/main.ts",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p app",
+    "test": "vitest run",
+    "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm build",
+    "build": "esbuild src/cli/hook.ts src/cli/main.ts --bundle --platform=node --format=esm --outdir=dist --out-extension:.js=.mjs --log-level=warning && pnpm build:app",
+    "prepare": "git config core.hooksPath .githooks",
+    "build:app": "esbuild app/main.ts app/preload.ts --bundle --platform=node --format=cjs --external:electron --outdir=dist/app --out-extension:.js=.cjs --log-level=warning && esbuild app/renderer/panel.ts --bundle --format=iife --outdir=dist/app/renderer --log-level=warning && cp app/renderer/index.html app/renderer/panel.css dist/app/renderer/ && cp app/icon/trayTemplate.png app/icon/trayTemplate@2x.png dist/app/",
+    "app": "pnpm build && electron .",
+    "app:install": "sh app/install.sh"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "@types/node": "^26.6.11",
+    "electron": "^45.6.1",
+    "esbuild": "^0.28.2",
+    "eslint": "^9.39.5",
+    "eslint-import-resolver-typescript": "^4.4.6",
+    "eslint-plugin-import": "^2.32.0",
+    "tsx": "^4.23.15",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "electron"
+    ]
+  }
+}

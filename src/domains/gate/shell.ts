@@ -113,10 +113,37 @@ function splitTopLevel(command: string): Segment[] {
   return state.segments;
 }
 
+const HEREDOC = /<<(-?)[ \t]*(['"]?)([\w.-]+)\2/g;
+
+// A heredoc body is input, not commands. With a quoted delimiter bash runs nothing in it;
+// with a bare one it still runs `$(...)` and backticks, so those are kept.
+function withoutHeredocs(command: string): { command: string; runs: string[] } {
+  const runs: string[] = [];
+  let rest = command;
+  let searchFrom = 0;
+  for (;;) {
+    HEREDOC.lastIndex = searchFrom;
+    const match = HEREDOC.exec(rest);
+    if (match === null || rest[match.index + 2] === '<') break;
+    const bodyStart = rest.indexOf('\n', match.index);
+    if (bodyStart === -1) break;
+    const [, dash, quote, delimiter] = match;
+    const lines = rest.slice(bodyStart + 1).split('\n');
+    const end = lines.findIndex(line => (dash === '-' ? line.replace(/^\t+/, '') : line) === delimiter);
+    const body = (end === -1 ? lines : lines.slice(0, end)).join('\n');
+    if (quote === '') runs.push(...substitutions(body));
+    const after = end === -1 ? '' : lines.slice(end + 1).join('\n');
+    rest = `${rest.slice(0, bodyStart + 1)}${after}`;
+    searchFrom = match.index + match[0].length;
+  }
+  return { command: rest, runs };
+}
+
 export function splitSegments(command: string): Segment[] {
+  const { command: shell, runs } = withoutHeredocs(command);
   return [
-    ...splitTopLevel(command),
-    ...substitutions(command).flatMap(inner => splitTopLevel(inner)),
+    ...splitTopLevel(shell),
+    ...[...substitutions(shell), ...runs].flatMap(inner => splitTopLevel(inner)),
   ];
 }
 

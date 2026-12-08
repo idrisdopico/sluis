@@ -11,7 +11,6 @@ Open work for Sluis, most wanted first. Done items move to `decisions.md`.
 
 ## Gate
 
-- **Close the remaining holes from the fresh review.** Rule: block what the gate cannot read for certain. Base branch spelled another way (`heads/main`, `$'main'`); prefix commands (`env -u`, `sudo -u`, `script`); git aliases, `pushd`, `--git-dir`; `gh pr -R owner/repo merge`; the handoff state unquoted. `--force-if-includes` is taken as a force push.
 - **D2. Write log.** Every tracker write and every repository action appended to the ticket's audit log.
 - **D3. Review the auto-mode allow list.**
 - **E1. Monthly trust review.**

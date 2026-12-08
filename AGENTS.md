@@ -73,7 +73,7 @@ Six rules, all enforced by ESLint. The allowed directions are in `architecture.j
 
 Only the developer runs `sluis approve`, in their own terminal; it refuses to run without one. When the hook blocks you, stop and ask. Do not try another route.
 
-The hook reads the built file, so run `pnpm build` (part of `pnpm check`) after a change to the gate. It checks the text of a command, so it stops an agent that follows instructions, not one that hides a command on purpose; branch protection on the remote is the backstop.
+The hook reads the built file, so run `pnpm build` (part of `pnpm check`) after a change to the gate. When it cannot read a command for certain (an unreadable push target, another repository, an alias defined inline), it blocks; heredoc bodies are read as text. It checks the text of a command, so it stops an agent that follows instructions, not one that hides a command on purpose; branch protection on the remote is the backstop.
 
 ## Hard lines
 

@@ -81,6 +81,7 @@ export function createGateContext(): GateContext {
     ],
     now: () => new Date(),
     currentBranch: repository.currentBranch,
+    gitAlias: repository.gitAlias,
     handoffTicket: flow.handoffTicket,
     findApproval: (gate, subject): Approval | undefined => {
       const stored = approvalStore.find(gate, subject);

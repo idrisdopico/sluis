@@ -26,6 +26,8 @@ describe('createPluginFlow', () => {
 
     expect(flow.handoffTicket([...script, 'transition', 'ABC-1', 'In Review'])).toBe('ABC-1');
     expect(flow.handoffTicket(['$J', 'transition', 'ABC-1', 'in review'])).toBe('ABC-1');
+    expect(flow.handoffTicket(['$J', 'transition', 'ABC-1', 'In', 'Review'])).toBe('ABC-1');
+    expect(flow.handoffTicket(['$J', 'transition', 'ABC-1', 'In', 'Review', '--quiet'])).toBe('ABC-1');
   });
 
   it('does not treat other tracker commands as a hand-off', () => {

@@ -85,6 +85,7 @@ function fakeHub(
     repository: {
       currentBranch: () => undefined,
       topLevel: () => undefined,
+      gitAlias: () => undefined,
       pendingWork: () => pendingWork,
     },
   };

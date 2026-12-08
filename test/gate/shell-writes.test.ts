@@ -16,6 +16,7 @@ function context(approvals: Approval[] = [], branch = 'feat/ABC-1-thing'): GateC
     directPushRepos: [],
     topLevel: dir => dir,
     currentBranch: () => branch,
+    gitAlias: () => undefined,
     handoffTicket: () => undefined,
     now: () => NOW,
     findApproval: (gate, subject) => approvals.find(a => a.gate === gate && a.subject === subject),
@@ -87,5 +88,32 @@ describe('decide: redirects are never a push target', () => {
     expect(decide(bash('git push -u origin feat/ABC-1-thing 2>&1 | tail -3'), context())).toEqual({
       allowed: true,
     });
+  });
+});
+
+describe('decide: heredoc bodies are input, not commands', () => {
+  it('ignores commands written as text in a quoted heredoc', () => {
+    const command =
+      "cat >> /repo/notes.md <<'EOF'\nnever `git -c alias.x=push x origin main`\ngit push origin main\nEOF\necho done";
+
+    expect(decide(bash(command), context([], 'main'))).toEqual({ allowed: true });
+  });
+
+  it('still reads the commands after the heredoc', () => {
+    const command = "cat > /repo/a.md <<'EOF'\ntext\nEOF\ngit push origin main";
+
+    expect(decide(bash(command), context([], 'main')).allowed).toBe(false);
+  });
+
+  it('still reads what a bare heredoc runs', () => {
+    const command = 'cat > /repo/a.md <<EOF\n$(git push origin main)\nEOF';
+
+    expect(decide(bash(command), context([], 'main')).allowed).toBe(false);
+  });
+
+  it('still sees a heredoc written into a protected path', () => {
+    const command = "cat > ~/.sluis/gate.json <<'EOF'\n{}\nEOF";
+
+    expect(decide(bash(command), context()).allowed).toBe(false);
   });
 });

@@ -16,10 +16,15 @@ export type CommandContext = {
   directPushRepos: readonly string[];
   topLevel: (dir: string) => string | undefined;
   currentBranch: (dir: string) => string | undefined;
+  gitAlias: (dir: string, name: string) => string | undefined;
   handoffTicket: (words: readonly string[]) => string | undefined;
 };
 
-const PREFIXES = new Set(['sudo', 'command', 'env', 'time', 'nohup', 'exec']);
+const PREFIXES = new Set(['sudo', 'doas', 'command', 'env', 'time', 'nohup', 'exec', 'nice', 'caffeinate', 'xargs']);
+const PREFIX_OPTIONS_WITH_VALUE = new Set(['-u', '-g', '-C', '-D', '-h', '-p', '-U', '-r', '-t', '-n', '-I', '-L', '-P', '-s', '-w', '--user', '--group', '--chdir', '--unset']);
+const SCRIPT_OPTIONS_WITH_VALUE = new Set(['-t', '-T']);
+const REDIRECTING_GIT_ENV = /^GIT_(DIR|WORK_TREE)=/;
+const PLAIN_REF = /^[\w./@+-]+$/;
 const SHELLS = new Set(['bash', 'sh', 'zsh']);
 const GIT_OPTIONS_WITH_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree']);
 const PUSH_OPTIONS_WITH_VALUE = new Set([
@@ -36,14 +41,40 @@ function deny(reason: string): Finding {
   return { kind: 'deny', reason };
 }
 
+function skipOptions(words: readonly string[], start: number, withValue: ReadonlySet<string>): number {
+  let i = start;
+  while (i < words.length && (words[i] ?? '').startsWith('-')) {
+    i += withValue.has(words[i] ?? '') ? 2 : 1;
+  }
+  return i;
+}
+
+// `script [options] file command...` runs a command in a terminal of its own.
+function afterScript(words: readonly string[], start: number): number {
+  const file = skipOptions(words, start + 1, SCRIPT_OPTIONS_WITH_VALUE);
+  return Math.min(file + 1, words.length);
+}
+
 function stripPrefixes(words: readonly string[]): string[] {
   let start = 0;
   while (start < words.length) {
-    const word = words[start] ?? '';
-    if (!PREFIXES.has(word) && !/^\w+=/.test(word)) break;
-    start += 1;
+    const word = path.basename(words[start] ?? '');
+    if (word === 'script') start = afterScript(words, start);
+    else if (PREFIXES.has(word)) start = skipOptions(words, start + 1, PREFIX_OPTIONS_WITH_VALUE);
+    else if (/^\w+=/.test(words[start] ?? '')) start += 1;
+    else break;
   }
   return words.slice(start);
+}
+
+function redirectsGit(variables: Variables): boolean {
+  return variables.has('GIT_DIR') || variables.has('GIT_WORK_TREE');
+}
+
+function segmentVariables(words: readonly string[], variables: Variables): Variables {
+  const set = words.filter(word => REDIRECTING_GIT_ENV.test(word));
+  if (set.length === 0) return variables;
+  return new Map([...variables, ...set.map(word => [word.slice(0, word.indexOf('=')), ''] as const)]);
 }
 
 function subjectFor(dir: string, context: CommandContext): string | undefined {
@@ -62,7 +93,7 @@ function needsReady(dir: string, context: CommandContext, action: string): Findi
 function isForce(flag: string): boolean {
   return (
     flag === '--force' ||
-    flag.startsWith('--force-') ||
+    (flag.startsWith('--force-') && flag !== '--force-if-includes') ||
     /^-[a-zA-Z]*f/.test(flag)
   );
 }
@@ -84,7 +115,8 @@ function pushTarget(refspec: string, current: string | undefined) {
     ? refspec.slice(refspec.indexOf(':') + 1)
     : refspec;
   if (target === 'HEAD' || target === '@') return current;
-  return target.replace(/^refs\/heads\//, '');
+  if (!PLAIN_REF.test(target)) return undefined;
+  return target.replace(/^(refs\/)?heads\//, '');
 }
 
 function checkPush(
@@ -139,20 +171,39 @@ function checkGit(
   words: readonly string[],
   dir: string,
   context: CommandContext,
+  variables: Variables,
 ): Finding[] {
   let i = 1;
   let gitDir = dir;
+  let otherRepo = false;
   while (i < words.length && (words[i] ?? '').startsWith('-')) {
     const option = words[i] ?? '';
     if (option === '-C') gitDir = path.resolve(gitDir, words[i + 1] ?? '');
+    if (/^--(git-dir|work-tree)(=|$)/.test(option)) otherRepo = true;
+    if (option === '-c' && /^alias\./i.test(words[i + 1] ?? '')) {
+      return [deny('Defining a git alias inside a command is never allowed.')];
+    }
     i += GIT_OPTIONS_WITH_VALUE.has(option) ? 2 : 1;
   }
   const subcommand = words[i];
   const args = words.slice(i + 1);
+
+  const alias = subcommand === undefined ? undefined : context.gitAlias(gitDir, subcommand);
+  if (alias !== undefined) {
+    const expanded = alias.startsWith('!')
+      ? `${alias.slice(1)} ${args.join(' ')}`
+      : `git ${alias} ${args.join(' ')}`;
+    return checkCommand(expanded, gitDir, { ...context, gitAlias: () => undefined }, new Map(variables));
+  }
+
   if (skipsHooks(words, subcommand, args)) {
     return [deny('Skipping git hooks is never allowed.')];
   }
-  return subcommand === 'push' ? checkPush(args, gitDir, context) : [];
+  if (subcommand !== 'push') return [];
+  if (otherRepo || redirectsGit(variables)) {
+    return [deny('Cannot tell which repository this push is for.')];
+  }
+  return checkPush(args, gitDir, context);
 }
 
 function skipsHooks(
@@ -182,8 +233,15 @@ function checkGh(
   context: CommandContext,
 ): Finding[] {
   const args = words.slice(1);
-  const [group, action] = args.filter(arg => !arg.startsWith('-'));
+  const repoAt = args.findIndex(arg => arg === '-R' || arg === '--repo');
+  const positionals = args.filter(
+    (arg, i) => !arg.startsWith('-') && !(repoAt !== -1 && i === repoAt + 1),
+  );
+  const [group, action] = positionals;
 
+  if (group === 'alias' && action !== 'list' && /merge|ready/.test(args.join(' '))) {
+    return [deny('A gh alias that merges or readies a pull request is never allowed.')];
+  }
   if (group === 'api') return checkGhApi(args.join(' '), dir, context);
   if (group !== 'pr') return [];
   if (action === 'merge') return [deny('Merging a pull request is never allowed.')];
@@ -240,7 +298,7 @@ function checkSegment(
       },
     ];
   }
-  if (exe === 'git') return checkGit(words, dir, context);
+  if (exe === 'git') return checkGit(words, dir, context, variables);
   if (exe === 'gh') return checkGh(words, dir, context);
   return [];
 }
@@ -266,18 +324,21 @@ export function checkCommand(
   for (const segment of splitSegments(command)) {
     if (assignments(segment.words, variables)) continue;
     const words = stripPrefixes(segment.words);
+    const segmentVars = segmentVariables(segment.words, variables);
     const written = protectedWrite(segment, words, dir ?? cwd, variables, context.protectedPaths);
     if (written !== undefined) findings.push(protectedFinding(written));
     if (words.length === 0) continue;
-    if (words[0] === 'cd') {
-      dir = changeDir(dir, words[1]);
+    if (words[0] === 'cd' || words[0] === 'pushd') {
+      dir = changeDir(dir, words.find((word, i) => i > 0 && !word.startsWith('-')));
+    } else if (words[0] === 'popd') {
+      dir = undefined;
     } else if (dir === undefined) {
       const isPush = path.basename(words[0] ?? '') === 'git' && words.includes('push');
-      if (isPush || checkSegment(words, cwd, context, variables).length > 0) {
+      if (isPush || checkSegment(words, cwd, context, segmentVars).length > 0) {
         findings.push(deny('Cannot tell which folder this command runs in.'));
       }
     } else {
-      findings.push(...checkSegment(words, dir, context, variables));
+      findings.push(...checkSegment(words, dir, context, segmentVars));
     }
   }
   return findings;

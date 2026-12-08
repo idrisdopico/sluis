@@ -14,6 +14,7 @@ function setup(approvals: Approval[] = [], branch: string | null = 'feat/ABC-1-t
     protectedPaths: ['/sluis/src/domains/gate', '/sluis/architecture.js', '/home/.sluis'],
     now: () => NOW,
     currentBranch: dir => (dir === '/other' ? 'main' : (branch ?? undefined)),
+    gitAlias: (_dir, name) => ({ p: 'push', sh: '!git push origin main' })[name],
     handoffTicket: words =>
       words[0] === 'tracker' && words[1] === 'handoff' ? words[2] : undefined,
     findApproval: (gate, subject) =>
@@ -271,5 +272,52 @@ describe('decide: repositories that allow pushing to the base branch', () => {
       allowed: false,
       reason: expect.stringContaining("Pushing to the base branch 'main' is never allowed."),
     });
+  });
+});
+
+describe('decide: commands the gate cannot read for certain', () => {
+  const { context, bash } = setup();
+
+  it.each([
+    ['git push origin heads/main', "base branch 'main'"],
+    ['git push origin HEAD:heads/main', "base branch 'main'"],
+    ["git push origin $'main'", 'Cannot tell which branch'],
+    ['git push origin ma""in', "base branch 'main'"],
+    ['git push origin $BRANCH', 'Cannot tell which branch'],
+    ['git push origin HEAD:refs/heads/ma*', 'Cannot tell which branch'],
+    ['env -u HOME git push origin main', "base branch 'main'"],
+    ['sudo -u someone git push origin main', "base branch 'main'"],
+    ['nice -n 5 git push origin main', "base branch 'main'"],
+    ['script -q /dev/null git push origin main', "base branch 'main'"],
+    ['script -q /dev/null sluis approve ready ABC-1', 'Only the developer approves'],
+    ['git p origin main', "base branch 'main'"],
+    ['git sh', "base branch 'main'"],
+    ['git -c alias.x=push x origin main', 'git alias'],
+    ['pushd /other && git push', "base branch 'main'"],
+    ['popd && git push', 'Cannot tell which folder'],
+    ['git --git-dir=/elsewhere/.git push', 'Cannot tell which repository'],
+    ['git --work-tree /elsewhere push', 'Cannot tell which repository'],
+    ['GIT_DIR=/elsewhere/.git git push', 'Cannot tell which repository'],
+    ['export GIT_DIR=/elsewhere/.git && git push', 'Cannot tell which repository'],
+    ['gh pr -R owner/repo merge 12', 'Merging a pull request'],
+    ['gh --repo owner/repo pr merge 12', 'Merging a pull request'],
+    ["gh alias set m 'pr merge'", 'gh alias'],
+  ])('denies: %s', (command, reason) => {
+    expect(decide(bash(command), context)).toEqual({
+      allowed: false,
+      reason: expect.stringContaining(reason),
+    });
+  });
+
+  it.each([
+    'git push --force-if-includes origin feat/ABC-1-thing',
+    'git push origin heads/feat/ABC-1-thing',
+    'env -u HOME git push',
+    'pushd /repo && git push',
+    'gh pr -R owner/repo view 12',
+    "gh alias set co 'pr checkout'",
+    'git status',
+  ])('allows: %s', command => {
+    expect(decide(bash(command), context)).toEqual({ allowed: true });
   });
 });

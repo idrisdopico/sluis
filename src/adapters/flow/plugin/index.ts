@@ -81,8 +81,10 @@ export function createPluginFlow({
     handoffTicket: words => {
       const at = words.indexOf('transition');
       if (at === -1 || !words.slice(0, at).some(isTrackerScript)) return undefined;
-      const [ticket, state] = words.slice(at + 1);
-      return state?.toLowerCase() === handoffState.toLowerCase() ? ticket : undefined;
+      const [ticket, ...rest] = words.slice(at + 1);
+      const firstFlag = rest.findIndex(word => word.startsWith('-'));
+      const state = (firstFlag === -1 ? rest : rest.slice(0, firstFlag)).join(' ');
+      return state.toLowerCase() === handoffState.toLowerCase() ? ticket : undefined;
     },
     describeTask: ticket => {
       const dir = artifactDir(ticket);

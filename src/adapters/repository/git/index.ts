@@ -32,6 +32,14 @@ export function createGitRepository(): Repository {
         return undefined;
       }
     },
+    gitAlias: (dir, name) => {
+      try {
+        const alias = git(dir, ['config', '--get', `alias.${name}`]);
+        return alias === '' ? undefined : alias;
+      } catch {
+        return undefined;
+      }
+    },
     pendingWork: dir => {
       if (!fs.existsSync(dir)) return [];
       try {

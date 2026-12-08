@@ -1,0 +1,228 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { createFileTabStore } from '../../src/adapters/tabs/file';
+import { shellLine } from '../../src/adapters/terminal/iterm';
+import { closeChecks, closeTab, goToTab, listTabs, openTab } from '../../src/cli/hub';
+import type { Hub } from '../../src/cli/hub';
+import type { FlowProgress } from '../../src/ports/flow';
+import type { TerminalLaunch } from '../../src/ports/terminal';
+
+let stateDir: string;
+
+beforeEach(() => {
+  stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sluis-hub-'));
+});
+
+afterEach(() => {
+  fs.rmSync(stateDir, { recursive: true, force: true });
+});
+
+function fakeHub(
+  progress: FlowProgress,
+  planApproved: boolean,
+  closed = false,
+  { pendingWork = [] as string[], updatedAt = undefined as number | undefined } = {},
+) {
+  const calls = {
+    focused: [] as string[],
+    terminals: [] as TerminalLaunch[],
+    browsers: [] as string[],
+    fetched: 0,
+    closedWorkspaces: [] as string[],
+  };
+  const hub: Hub = {
+    config: {
+      flow: { adapter: 'plugin', artifactRoot: '/artifacts', handoffState: 'In Review' },
+      agentCommand: 'agent --model opus',
+      browserApp: 'Browser',
+      stateDir,
+    },
+    flow: {
+      name: 'fake',
+      startCommand: (stage, ticket) => `/start-${stage} ${ticket}`,
+      readinessCommand: ticket => `/check ${ticket}`,
+      statusCommand: ticket => `/status ${ticket}`,
+      artifactDir: ticket => `/artifacts/${ticket}`,
+      handoffTicket: () => undefined,
+      describeTask: ticket => ({
+        ticket,
+        progress,
+        planApproved,
+        ...(updatedAt !== undefined ? { updatedAt } : {}),
+      }),
+      recentTickets: () => [],
+      fetchTicket: ticket => {
+        calls.fetched += 1;
+        return { ticket, title: 'Promo row', url: `https://tracker/browse/${ticket}`, closed };
+      },
+      workDir: () => '/repo/worktrees/abc-1',
+    },
+    windows: {
+      focusWorkspace: name => calls.focused.push(name),
+      workspaces: () => [],
+      closeWorkspace: name => {
+        calls.closedWorkspaces.push(name);
+        return 2;
+      },
+    },
+    terminal: { openWindow: launch => calls.terminals.push(launch) },
+    browser: { openWindow: url => calls.browsers.push(url) },
+    tabs: createFileTabStore(path.join(stateDir, 'tabs.json')),
+    repository: { currentBranch: () => undefined, pendingWork: () => pendingWork },
+  };
+  return { hub, calls };
+}
+
+describe('openTab', () => {
+  it('sets up a new tab: workspace first, then the agent and the ticket page', () => {
+    const { hub, calls } = fakeHub('planned', true);
+
+    expect(openTab(hub, 'ABC-1')).toBe(
+      'Opened ABC-1 on workspace ABC-1, started: /start-build ABC-1',
+    );
+    expect(calls.focused).toEqual(['ABC-1']);
+    expect(calls.terminals).toEqual([
+      {
+        dir: '/repo/worktrees/abc-1',
+        title: 'ABC-1 Promo row',
+        command: "agent --model opus '/start-build ABC-1'",
+        env: { SLUIS_TICKET: 'ABC-1', SLUIS_CONTEXT: path.join(stateDir, 'context', 'ABC-1.md') },
+      },
+    ]);
+    expect(calls.browsers).toEqual(['https://tracker/browse/ABC-1']);
+    expect(fs.readFileSync(path.join(stateDir, 'context', 'ABC-1.md'), 'utf8')).toContain(
+      '- Approved criteria: /artifacts/ABC-1/criteria.approved.md',
+    );
+  });
+
+  it('starts planning, never a build, while the plan is not approved', () => {
+    const { hub, calls } = fakeHub('new', false);
+
+    openTab(hub, 'ABC-1');
+
+    expect(calls.terminals[0]?.command).toBe("agent --model opus '/start-plan ABC-1'");
+  });
+
+  it('switches to an open tab without opening anything or asking the tracker again', () => {
+    const { hub, calls } = fakeHub('building', true);
+    openTab(hub, 'ABC-1');
+
+    expect(openTab(hub, 'ABC-1')).toBe('Switched to ABC-1.');
+    expect(calls.focused).toEqual(['ABC-1', 'ABC-1']);
+    expect(calls.terminals).toHaveLength(1);
+    expect(calls.fetched).toBe(1);
+  });
+
+  it('asks before reopening a ticket the tracker already closed', () => {
+    const { hub, calls } = fakeHub('ready', true, true);
+
+    openTab(hub, 'ABC-1');
+
+    expect(calls.terminals[0]?.command).toBe(
+      "agent --model opus 'ABC-1 is already done. Before doing anything else, ask me whether I want to open it up again. If I say yes, run /status ABC-1 and continue from what it says. If I say no, stop.'",
+    );
+  });
+
+  it('refuses anything that is not a ticket key before touching a window', () => {
+    const { hub, calls } = fakeHub('new', false);
+
+    expect(() => openTab(hub, "ABC-1'; rm -rf ~; '")).toThrow('is not a ticket key');
+    expect(calls.focused).toEqual([]);
+  });
+
+  it('lists opened tabs with their live status', () => {
+    const { hub } = fakeHub('reviewing', true);
+    openTab(hub, 'ABC-1');
+
+    expect(listTabs(hub).map(v => [v.task.ticket, v.status, v.detail])).toEqual([
+      ['ABC-1', 'working', 'Proving the criteria'],
+    ]);
+  });
+});
+
+describe('closing a tab', () => {
+  const now = Date.parse('2026-12-08T12:00:00Z');
+
+  it('closes the windows on the tab\'s workspace, forgets the tab and moves you to main', () => {
+    const { hub, calls } = fakeHub('ready', true);
+    openTab(hub, 'ABC-1');
+
+    expect(closeChecks(hub, 'ABC-1', now)).toEqual([]);
+    expect(closeTab(hub, 'ABC-1')).toBe(
+      'Closed ABC-1: 2 windows, back on main. Its worktree and branch are left as they are.',
+    );
+    expect(calls.focused).toEqual(['ABC-1', 'main']);
+    expect(calls.closedWorkspaces).toEqual(['ABC-1']);
+    expect(listTabs(hub)).toEqual([]);
+  });
+
+  it('warns about unpushed work and an agent that was active in the last 15 minutes', () => {
+    const { hub } = fakeHub('building', true, false, {
+      pendingWork: ['2 commits not pushed in /repo/worktrees/abc-1'],
+      updatedAt: now - 5 * 60 * 1000,
+    });
+    openTab(hub, 'ABC-1');
+
+    expect(closeChecks(hub, 'ABC-1', now)).toEqual([
+      'An agent may still be working: Building, last update 5 min ago',
+      '2 commits not pushed in /repo/worktrees/abc-1',
+    ]);
+  });
+
+  it('does not count a working stage as a running agent when nothing changed for a while', () => {
+    const { hub } = fakeHub('building', true, false, { updatedAt: now - 60 * 60 * 1000 });
+    openTab(hub, 'ABC-1');
+
+    expect(closeChecks(hub, 'ABC-1', now)).toEqual([]);
+  });
+
+  it('leaves the shared main checkout out of the check: its changes belong to no one ticket', () => {
+    const { hub } = fakeHub('ready', true, false, { pendingWork: ['3 uncommitted changes in /repo'] });
+    hub.config.flow.mainCheckout = '/repo/worktrees/abc-1';
+    openTab(hub, 'ABC-1');
+
+    expect(closeChecks(hub, 'ABC-1', now)).toEqual([]);
+  });
+
+  it('refuses a ticket that has no tab, and closes nothing', () => {
+    const { hub, calls } = fakeHub('ready', true);
+
+    expect(() => closeTab(hub, 'ABC-2')).toThrow('ABC-2 has no tab.');
+    expect(calls.closedWorkspaces).toEqual([]);
+  });
+});
+
+describe('goToTab', () => {
+  it('focuses the workspace of the tab at that place in the list, and opens nothing', () => {
+    const { hub, calls } = fakeHub('building', true);
+    openTab(hub, 'ABC-1');
+
+    expect(goToTab(hub, 1)).toBe('Switched to ABC-1.');
+    expect(calls.focused).toEqual(['ABC-1', 'ABC-1']);
+    expect(calls.terminals).toHaveLength(1);
+  });
+
+  it('says so when no tab sits at that place', () => {
+    const { hub, calls } = fakeHub('building', true);
+
+    expect(goToTab(hub, 3)).toBe('No tab at position 3.');
+    expect(calls.focused).toEqual([]);
+  });
+});
+
+describe('shellLine', () => {
+  it('quotes the folder and every value so none of them can run as a command', () => {
+    expect(
+      shellLine({
+        dir: "/tmp/it's here",
+        title: 'x',
+        command: 'agent',
+        env: { SLUIS_TICKET: 'ABC-1; echo pwned' },
+      }),
+    ).toBe("cd '/tmp/it'\\''s here' && export SLUIS_TICKET='ABC-1; echo pwned' && agent");
+  });
+});

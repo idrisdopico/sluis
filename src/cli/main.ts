@@ -1,0 +1,127 @@
+#!/usr/bin/env node
+import fs from 'node:fs';
+
+import { GATES, isGate } from '../domains/gate';
+import { FLOW_STAGES } from '../ports/flow';
+import type { FlowStage } from '../ports/flow';
+
+import { alfredItems, stageBar } from './alfred';
+import { loadHubConfig } from './config';
+import { closeChecks, closeTab, createHub, goToTab, listTabs, openTab } from './hub';
+import { approvalStore, createFlow } from './setup';
+
+const USAGE = [
+  'usage: sluis open <ticket>               open or switch to the ticket\'s tab',
+  '       sluis go <1-9>                    switch to the tab at that place in the list',
+  '       sluis tabs [--json | --alfred [query]]',
+  '       sluis close <ticket> [--force]    close the tab and its windows; asks first when work is left',
+  '       sluis close <ticket> --check      print what closing would warn about, as JSON',
+  `       sluis approve <${GATES.join('|')}> <ticket-or-branch>`,
+  `       sluis flow-command <${FLOW_STAGES.join('|')}> <ticket>`,
+].join('\n');
+
+function isFlowStage(value: string | undefined): value is FlowStage {
+  return FLOW_STAGES.some(stage => stage === value);
+}
+
+function approve(gate: string | undefined, subject: string | undefined): number {
+  if (!isGate(gate) || !subject) {
+    console.error(USAGE);
+    return 2;
+  }
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    console.error('sluis approve only runs in a terminal the developer is typing in.');
+    return 1;
+  }
+  approvalStore.save({ gate, subject, approvedAt: new Date().toISOString() });
+  console.log(`Approved '${gate}' for ${subject}.`);
+  return 0;
+}
+
+function askYesNo(question: string): boolean {
+  process.stdout.write(`${question} [y/N] `);
+  // stdin can be non-blocking (EAGAIN); the terminal device itself always waits for the answer.
+  const terminal = fs.openSync('/dev/tty', 'r');
+  try {
+    const buffer = Buffer.alloc(16);
+    const read = fs.readSync(terminal, buffer, 0, buffer.length, null);
+    return /^y(es)?$/i.test(buffer.toString('utf8', 0, read).trim());
+  } finally {
+    fs.closeSync(terminal);
+  }
+}
+
+function close(ticket: string, force: boolean): number {
+  const hub = createHub(loadHubConfig());
+  if (!force) {
+    const warnings = closeChecks(hub, ticket);
+    const title = hub.tabs.list().find(tab => tab.ticket === ticket)?.title;
+    console.log(`Close ${title !== undefined ? `${ticket} (${title})` : ticket} and all its windows?`);
+    for (const warning of warnings) console.log(`  - ${warning}`);
+    if (!process.stdin.isTTY) {
+      console.error('Not closed. Run it in a terminal to answer, or add --force.');
+      return 1;
+    }
+    if (!askYesNo(warnings.length > 0 ? 'Close anyway?' : 'Close it?')) {
+      console.log('Not closed.');
+      return 1;
+    }
+  }
+  // Closing the tab's windows can close the terminal this runs in; finish the move to main anyway.
+  process.on('SIGHUP', () => undefined);
+  console.log(closeTab(hub, ticket));
+  return 0;
+}
+
+function tabs(mode: string | undefined, query: string | undefined): number {
+  const views = listTabs(createHub(loadHubConfig()));
+  if (mode === '--json') {
+    console.log(JSON.stringify(views, null, 2));
+  } else if (mode === '--alfred') {
+    console.log(JSON.stringify(alfredItems(views, query ?? '')));
+  } else if (views.length === 0) {
+    console.log('No tabs yet. Open one with: sluis open <ticket>');
+  } else {
+    for (const view of views) {
+      console.log(`${stageBar(view.task.stageIndex)}  ${view.task.ticket}  ${view.status.padEnd(7)}  ${view.title} · ${view.detail}`);
+    }
+  }
+  return 0;
+}
+
+function run(args: string[]): number {
+  const [command, first, second] = args;
+
+  if (command === 'approve') return approve(first, second);
+  if (command === 'tabs') return tabs(first, second);
+  if (command === 'open' && first) {
+    console.log(openTab(createHub(loadHubConfig()), first.toUpperCase()));
+    return 0;
+  }
+  if (command === 'go' && first !== undefined && /^[1-9]$/.test(first)) {
+    console.log(goToTab(createHub(loadHubConfig()), Number(first)));
+    return 0;
+  }
+  if (command === 'close' && first && second === '--check') {
+    console.log(JSON.stringify(closeChecks(createHub(loadHubConfig()), first.toUpperCase())));
+    return 0;
+  }
+  if (command === 'close' && first) return close(first.toUpperCase(), second === '--force');
+  if (command === 'flow-command' && isFlowStage(first) && second) {
+    console.log(createFlow().startCommand(first, second));
+    return 0;
+  }
+  console.error(USAGE);
+  return 2;
+}
+
+function main(args: string[]): number {
+  try {
+    return run(args);
+  } catch (error) {
+    console.error(`sluis: ${error instanceof Error ? error.message : String(error)}`);
+    return 1;
+  }
+}
+
+process.exitCode = main(process.argv.slice(2));

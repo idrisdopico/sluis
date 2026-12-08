@@ -1,0 +1,165 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { createAppBrowser } from '../adapters/browser/app';
+import { createDiaBrowser } from '../adapters/browser/dia';
+import { createPluginFlow } from '../adapters/flow/plugin';
+import { createGitRepository } from '../adapters/repository/git';
+import { createFileTabStore } from '../adapters/tabs/file';
+import { createIterm, shellQuote } from '../adapters/terminal/iterm';
+import { createAerospace } from '../adapters/windows/aerospace';
+import { closeWarnings, viewTabs } from '../domains/status';
+import type { TabView } from '../domains/status';
+import { taskFrom } from '../domains/task';
+import { MAIN_WORKSPACE, isTicketKey, planOpen } from '../domains/workspace';
+import type { Browser } from '../ports/browser';
+import type { FlowProvider } from '../ports/flow';
+import type { Repository } from '../ports/repository';
+import type { StoredTab, TabStore } from '../ports/tabs';
+import type { Terminal } from '../ports/terminal';
+import type { WindowManager } from '../ports/windows';
+
+import type { HubConfig } from './config';
+
+export type Hub = {
+  config: HubConfig;
+  flow: FlowProvider;
+  windows: WindowManager;
+  terminal: Terminal;
+  browser: Browser;
+  tabs: TabStore;
+  repository: Repository;
+};
+
+const FLOWS: Record<string, (config: HubConfig['flow']) => FlowProvider> = {
+  plugin: createPluginFlow,
+};
+
+export function createHub(config: HubConfig): Hub {
+  const createFlow = FLOWS[config.flow.adapter];
+  if (createFlow === undefined) {
+    throw new Error(
+      `Unknown flow adapter '${config.flow.adapter}', known: ${Object.keys(FLOWS).join(', ')}`,
+    );
+  }
+  return {
+    config,
+    flow: createFlow(config.flow),
+    windows: createAerospace(),
+    terminal: createIterm(),
+    browser: config.browserApp === 'Dia' ? createDiaBrowser(config.browserProfile) : createAppBrowser(config.browserApp),
+    tabs: createFileTabStore(path.join(config.stateDir, 'tabs.json')),
+    repository: createGitRepository(),
+  };
+}
+
+function writeContext(hub: Hub, tab: StoredTab): string {
+  const file = path.join(hub.config.stateDir, 'context', `${tab.ticket}.md`);
+  const artifactDir = hub.flow.artifactDir(tab.ticket);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(
+    file,
+    [
+      `# ${tab.ticket}: ${tab.title}`,
+      '',
+      `- Ticket: ${tab.url}`,
+      `- Working folder: ${tab.dir}`,
+      `- Flow files: ${artifactDir}`,
+      `- Plan: ${path.join(artifactDir, 'plan.md')}`,
+      `- Approved criteria: ${path.join(artifactDir, 'criteria.approved.md')}`,
+      `- Workspace: ${tab.workspace}`,
+      '',
+    ].join('\n'),
+  );
+  return file;
+}
+
+function reopenPrompt(hub: Hub, ticket: string): string {
+  return [
+    `${ticket} is already done.`,
+    'Before doing anything else, ask me whether I want to open it up again.',
+    `If I say yes, run ${hub.flow.statusCommand(ticket)} and continue from what it says.`,
+    'If I say no, stop.',
+  ].join(' ');
+}
+
+export function openTab(hub: Hub, ticket: string): string {
+  if (!isTicketKey(ticket)) throw new Error(`'${ticket}' is not a ticket key.`);
+
+  const existing = hub.tabs.list().find(tab => tab.ticket === ticket);
+  const task = taskFrom(hub.flow.describeTask(ticket));
+  const info = existing ?? { ...hub.flow.fetchTicket(ticket), dir: hub.flow.workDir(ticket) };
+  const plan = planOpen({
+    task,
+    ...(existing !== undefined ? { existingWorkspace: existing.workspace } : {}),
+    dir: info.dir,
+    ticketUrl: info.url,
+    closed: 'closed' in info && info.closed,
+  });
+
+  hub.windows.focusWorkspace(plan.workspace);
+  if (plan.kind === 'switch') return `Switched to ${ticket}.`;
+
+  const tab: StoredTab = {
+    ticket,
+    title: info.title,
+    url: info.url,
+    workspace: plan.workspace,
+    dir: plan.dir,
+    openedAt: new Date().toISOString(),
+  };
+  const contextFile = writeContext(hub, tab);
+  const prompt = plan.askToReopen
+    ? reopenPrompt(hub, ticket)
+    : plan.agentStage !== undefined
+      ? hub.flow.startCommand(plan.agentStage, ticket)
+      : undefined;
+
+  hub.terminal.openWindow({
+    dir: plan.dir,
+    title: `${ticket} ${info.title}`,
+    command: prompt !== undefined ? `${hub.config.agentCommand} ${shellQuote(prompt)}` : 'clear',
+    env: { SLUIS_TICKET: ticket, SLUIS_CONTEXT: contextFile },
+  });
+  if (plan.browserUrl !== undefined) hub.browser.openWindow(plan.browserUrl);
+  hub.tabs.save(tab);
+
+  return prompt !== undefined
+    ? `Opened ${ticket} on workspace ${plan.workspace}, started: ${prompt}`
+    : `Opened ${ticket} on workspace ${plan.workspace}; nothing left for an agent to do.`;
+}
+
+export function listTabs(hub: Hub): TabView[] {
+  return viewTabs(
+    hub.tabs.list().map(tab => ({
+      task: taskFrom(hub.flow.describeTask(tab.ticket)),
+      title: tab.title,
+      workspace: tab.workspace,
+    })),
+  );
+}
+
+export function goToTab(hub: Hub, position: number): string {
+  const view = listTabs(hub)[position - 1];
+  if (view === undefined) return `No tab at position ${position}.`;
+  hub.windows.focusWorkspace(view.workspace);
+  return `Switched to ${view.task.ticket}.`;
+}
+
+export function closeChecks(hub: Hub, ticket: string, now = Date.now()): string[] {
+  const tab = hub.tabs.list().find(stored => stored.ticket === ticket);
+  if (tab === undefined) throw new Error(`${ticket} has no tab.`);
+  const view = listTabs(hub).find(candidate => candidate.task.ticket === ticket);
+  const sharedCheckout = tab.dir === hub.config.flow.mainCheckout;
+  const pendingWork = sharedCheckout ? [] : hub.repository.pendingWork(tab.dir);
+  return view !== undefined ? closeWarnings(view, pendingWork, now) : [];
+}
+
+export function closeTab(hub: Hub, ticket: string): string {
+  const tab = hub.tabs.list().find(stored => stored.ticket === ticket);
+  if (tab === undefined) throw new Error(`${ticket} has no tab.`);
+  hub.tabs.remove(ticket);
+  const closed = hub.windows.closeWorkspace(tab.workspace);
+  hub.windows.focusWorkspace(MAIN_WORKSPACE);
+  return `Closed ${ticket}: ${closed} window${closed === 1 ? '' : 's'}, back on ${MAIN_WORKSPACE}. Its worktree and branch are left as they are.`;
+}

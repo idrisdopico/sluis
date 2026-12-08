@@ -1,0 +1,53 @@
+import type { Task } from '../task';
+
+export type TabStatus = 'waiting' | 'failed' | 'working' | 'done';
+
+export type Tab = {
+  task: Task;
+  title: string;
+  workspace: string;
+};
+
+export type TabView = Tab & {
+  status: TabStatus;
+  detail: string;
+};
+
+const ORDER: Record<TabStatus, number> = { waiting: 0, failed: 1, working: 2, done: 3 };
+
+export function statusOf(task: Task): { status: TabStatus; detail: string } {
+  if (task.failure !== undefined) return { status: 'failed', detail: task.failure };
+  if (task.question !== undefined) return { status: 'waiting', detail: task.question };
+  if (task.finished || task.stage === 'ready') {
+    return { status: 'done', detail: task.finished ? 'Finished' : 'PR ready for review' };
+  }
+  if (task.stage === 'plan' && !task.planApproved) {
+    return { status: 'working', detail: 'Planning' };
+  }
+  return { status: 'working', detail: task.stage === 'review' ? 'Proving the criteria' : 'Building' };
+}
+
+const RECENT_MS = 15 * 60 * 1000;
+
+export function closeWarnings(view: TabView, pendingWork: readonly string[], now: number): string[] {
+  const updatedAt = view.task.updatedAt;
+  const recentlyActive =
+    view.status === 'working' && updatedAt !== undefined && now - updatedAt < RECENT_MS;
+  return [
+    ...(recentlyActive
+      ? [`An agent may still be working: ${view.detail}, last update ${Math.round((now - updatedAt) / 60000)} min ago`]
+      : []),
+    ...pendingWork,
+  ];
+}
+
+export function viewTabs(tabs: readonly Tab[]): TabView[] {
+  return tabs
+    .map(tab => ({ ...tab, ...statusOf(tab.task) }))
+    .sort(
+      (a, b) =>
+        ORDER[a.status] - ORDER[b.status] ||
+        (b.task.updatedAt ?? 0) - (a.task.updatedAt ?? 0) ||
+        a.task.ticket.localeCompare(b.task.ticket),
+    );
+}

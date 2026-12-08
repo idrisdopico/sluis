@@ -1,0 +1,21 @@
+import { contextBridge, ipcRenderer } from 'electron';
+
+import type { TabView } from '../src/domains/status';
+
+import type { SluisBridge } from './bridge';
+
+const bridge: SluisBridge = {
+  tabs: () => ipcRenderer.invoke('tabs'),
+  open: ticket => ipcRenderer.invoke('open', ticket),
+  closeCheck: ticket => ipcRenderer.invoke('close-check', ticket),
+  close: ticket => ipcRenderer.invoke('close', ticket),
+  hide: () => ipcRenderer.send('hide'),
+  onTabs: listener => {
+    ipcRenderer.on('tabs', (_event, tabs: TabView[]) => listener(tabs));
+  },
+  onShown: listener => {
+    ipcRenderer.on('shown', () => listener());
+  },
+};
+
+contextBridge.exposeInMainWorld('sluis', bridge);

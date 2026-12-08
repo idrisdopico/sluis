@@ -1,0 +1,182 @@
+import { execFile, execFileSync } from 'node:child_process';
+import path from 'node:path';
+
+import { BrowserWindow, Menu, Tray, app, globalShortcut, ipcMain, nativeImage, screen } from 'electron';
+
+import type { TabView } from '../src/domains/status';
+
+import type { CliResult } from './bridge';
+
+const SHORTCUT = 'Control+Command+Space';
+const SHORTCUT_LABEL = '⌃⌘Space';
+const REFRESH_MS = 3000;
+const TICKET = /^[A-Za-z][A-Za-z0-9]+-\d+$/;
+const FALLBACK_PATH = '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin';
+
+// An app started from the Dock or Finder gets a bare PATH; the CLI needs the user's own
+// (git, python3, aerospace), so it is read once from a login shell.
+function loginPath(): string {
+  try {
+    const output = execFileSync(
+      process.env.SHELL ?? '/bin/zsh',
+      ['-ilc', 'printf "\\n__SLUIS_PATH__%s" "$PATH"'],
+      { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] },
+    );
+    const found = output.split('__SLUIS_PATH__')[1]?.trim();
+    return found !== undefined && found !== '' ? found : FALLBACK_PATH;
+  } catch {
+    return FALLBACK_PATH;
+  }
+}
+
+const cliEnv = { ...process.env, ELECTRON_RUN_AS_NODE: '1', PATH: loginPath() };
+
+function cliScript(): string {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, 'main.mjs')
+    : path.join(app.getAppPath(), 'dist', 'main.mjs');
+}
+
+function runCli(args: string[]): Promise<CliResult & { stdout: string }> {
+  return new Promise(resolve => {
+    execFile(
+      process.execPath,
+      [cliScript(), ...args],
+      { env: cliEnv, timeout: 60000 },
+      (error, stdout, stderr) => {
+        const output = (error === null ? stdout : stderr.trim() !== '' ? stderr : stdout).trim();
+        const message = output.replace(/^sluis: /, '');
+        resolve({ ok: error === null, message, stdout });
+      },
+    );
+  });
+}
+
+async function readTabs(): Promise<TabView[]> {
+  const result = await runCli(['tabs', '--json']);
+  return result.ok ? (JSON.parse(result.stdout) as TabView[]) : [];
+}
+
+function ticketArg(value: unknown): string | undefined {
+  return typeof value === 'string' && TICKET.test(value) ? value.toUpperCase() : undefined;
+}
+
+let panel: BrowserWindow | undefined;
+let tray: Tray | undefined;
+
+function createPanel(): BrowserWindow {
+  const window = new BrowserWindow({
+    width: 680,
+    height: 460,
+    show: false,
+    frame: false,
+    type: 'panel',
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    vibrancy: 'popover',
+    visualEffectState: 'active',
+    backgroundColor: '#00000000',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+    },
+  });
+  void window.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  window.on('blur', () => window.hide());
+  return window;
+}
+
+async function showPanel(): Promise<void> {
+  panel ??= createPanel();
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const { x, y, width, height } = display.workArea;
+  const [panelWidth = 680] = panel.getSize();
+  panel.setPosition(Math.round(x + (width - panelWidth) / 2), Math.round(y + height * 0.18));
+  panel.webContents.send('shown');
+  panel.show();
+  panel.focus();
+  panel.webContents.send('tabs', await readTabs());
+}
+
+function togglePanel(): void {
+  if (panel?.isVisible() === true) panel.hide();
+  else void showPanel();
+}
+
+function needsYou(tabs: readonly TabView[]): number {
+  return tabs.filter(tab => tab.status === 'waiting' || tab.status === 'failed').length;
+}
+
+async function refresh(): Promise<void> {
+  const tabs = await readTabs();
+  const count = needsYou(tabs);
+  tray?.setTitle(count > 0 ? ` ${count}` : '');
+  tray?.setToolTip(count > 0 ? `Sluis: ${count} tab${count === 1 ? '' : 's'} need you` : 'Sluis');
+  if (panel?.isVisible() === true) panel.webContents.send('tabs', tabs);
+}
+
+function trayMenu(shortcutOk: boolean): Menu {
+  return Menu.buildFromTemplate([
+    { label: `Open Panel  ${shortcutOk ? SHORTCUT_LABEL : '(shortcut taken by another app)'}`, click: () => void showPanel() },
+    { type: 'separator' },
+    {
+      label: 'Open at Login',
+      type: 'checkbox',
+      checked: app.getLoginItemSettings().openAtLogin,
+      click: item => app.setLoginItemSettings({ openAtLogin: item.checked }),
+    },
+    { type: 'separator' },
+    { label: 'Quit Sluis', role: 'quit' },
+  ]);
+}
+
+ipcMain.handle('tabs', () => readTabs());
+ipcMain.handle('open', async (_event, value: unknown): Promise<CliResult> => {
+  const ticket = ticketArg(value);
+  if (ticket === undefined) return { ok: false, message: 'Not a ticket key.' };
+  const result = await runCli(['open', ticket]);
+  if (result.ok) panel?.hide();
+  void refresh();
+  return { ok: result.ok, message: result.message };
+});
+ipcMain.handle('close-check', async (_event, value: unknown): Promise<string[]> => {
+  const ticket = ticketArg(value);
+  if (ticket === undefined) return ['Not a ticket key.'];
+  const result = await runCli(['close', ticket, '--check']);
+  return result.ok ? (JSON.parse(result.stdout) as string[]) : [result.message];
+});
+ipcMain.handle('close', async (_event, value: unknown): Promise<CliResult> => {
+  const ticket = ticketArg(value);
+  if (ticket === undefined) return { ok: false, message: 'Not a ticket key.' };
+  const result = await runCli(['close', ticket, '--force']);
+  void refresh();
+  return { ok: result.ok, message: result.message };
+});
+ipcMain.on('hide', () => panel?.hide());
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.dock?.hide();
+  app.on('second-instance', () => void showPanel());
+  app.on('activate', () => void showPanel());
+  app.on('window-all-closed', () => undefined);
+  app.on('will-quit', () => globalShortcut.unregisterAll());
+
+  void app.whenReady().then(() => {
+    tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'trayTemplate.png')));
+    const shortcutOk = globalShortcut.register(SHORTCUT, togglePanel);
+    const menu = trayMenu(shortcutOk);
+    tray.on('click', togglePanel);
+    tray.on('right-click', () => tray?.popUpContextMenu(menu));
+    setInterval(() => void refresh(), REFRESH_MS);
+    void refresh();
+    void showPanel();
+  });
+}

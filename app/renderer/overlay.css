@@ -7,6 +7,7 @@
   --track: #3c3c432e;
   --accent: #0a84ff;
   --done: #34c759;
+  --failed: #ff3b30;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -17,6 +18,7 @@
     --card: #1c1c1eb3;
     --track: #ffffff2e;
     --done: #30d158;
+    --failed: #ff453a;
   }
 }
 
@@ -126,6 +128,31 @@ li[data-state='done'] .mark::after {
   border: solid #ffffff;
   border-width: 0 2px 2px 0;
   transform: rotate(45deg);
+}
+
+li[data-state='failed'] {
+  color: var(--failed);
+}
+
+li[data-state='failed'] .mark {
+  border-color: var(--failed);
+  background: var(--failed);
+}
+
+li[data-state='failed'] .mark::before,
+li[data-state='failed'] .mark::after {
+  content: '';
+  position: absolute;
+  left: 7px;
+  top: 3px;
+  width: 1.5px;
+  height: 9px;
+  background: #ffffff;
+  transform: rotate(45deg);
+}
+
+li[data-state='failed'] .mark::before {
+  transform: rotate(-45deg);
 }
 
 li[data-state='skipped'] .mark {

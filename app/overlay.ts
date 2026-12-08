@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -6,13 +5,25 @@ import { BrowserWindow, screen } from 'electron';
 
 import type { OpenStep } from '../src/domains/workspace';
 
-import type { CliResult, OpenProgress } from './bridge';
+import type { OpenProgress } from './bridge';
 
 const SESSION_TIMEOUT_MS = 45000;
 const SESSION_POLL_MS = 250;
 const HOLD_MS = 900;
+const FAILED_HOLD_MS = 2500;
+const TICKET_FILE = /^([A-Z][A-Z0-9]+-\d+)\.jsonl$/;
 
-type Cli = { command: string; args: string[]; env: NodeJS.ProcessEnv };
+type Event = { type?: unknown; run?: unknown; message?: unknown } & Partial<OpenStep>;
+
+type Run = {
+  id: string;
+  seen: number;
+  startedAt: number;
+  overlay?: BrowserWindow;
+  loaded: Promise<void>;
+  waitFor?: string;
+  sessionLabel: string;
+};
 
 function createOverlay(): BrowserWindow {
   const { bounds } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
@@ -56,102 +67,112 @@ function sessionStarted(file: string, since: number): Promise<boolean> {
   });
 }
 
-function parse(line: string): { type?: unknown; message?: unknown } & Partial<OpenStep> {
-  try {
-    const value: unknown = JSON.parse(line);
-    return typeof value === 'object' && value !== null ? value : {};
-  } catch {
-    return {};
-  }
+function readEvents(file: string): Event[] {
+  if (!fs.existsSync(file)) return [];
+  return fs
+    .readFileSync(file, 'utf8')
+    .split('\n')
+    .flatMap(line => {
+      try {
+        const value: unknown = JSON.parse(line);
+        return typeof value === 'object' && value !== null ? [value as Event] : [];
+      } catch {
+        return [];
+      }
+    });
 }
 
-export function openWithOverlay(
-  ticket: string,
-  cli: Cli,
-  onShown: () => void,
-): Promise<CliResult & { overlayShown: boolean }> {
-  const startedAt = Date.now() - 1000;
-  let overlay: BrowserWindow | undefined;
-  let loaded: Promise<void> = Promise.resolve();
-  let waitFor: string | undefined;
-  let sessionLabel = '';
-  let doneMessage = '';
-  let stderr = '';
-  let pending = '';
+function runId(events: readonly Event[]): string | undefined {
+  const first = events[0];
+  return first?.type === 'begin' && typeof first.run === 'string' ? first.run : undefined;
+}
 
-  const send = (event: OpenProgress): void => {
-    const target = overlay;
+// Shows the loading screen for every `sluis open` that writes a progress file, whoever ran it.
+export function watchOpens(dir: string, onShown: () => void): { dismiss: (ticket: string) => void } {
+  fs.mkdirSync(dir, { recursive: true });
+  const runs = new Map<string, Run>();
+
+  const close = (ticket: string, run: Run, delay: number): void => {
+    setTimeout(() => {
+      if (run.overlay !== undefined && !run.overlay.isDestroyed()) run.overlay.destroy();
+      if (runs.get(ticket) === run) run.overlay = undefined;
+    }, delay);
+  };
+
+  const send = (run: Run, event: OpenProgress): void => {
+    const target = run.overlay;
     if (target === undefined) return;
-    void loaded.then(() => {
+    void run.loaded.then(() => {
       if (!target.isDestroyed()) target.webContents.send('open-progress', event);
     });
   };
 
-  const handle = (line: string): void => {
-    const message = parse(line);
-    if (message.type === 'done' && typeof message.message === 'string') doneMessage = message.message;
-    if (message.type !== 'step' || message.id === undefined || message.label === undefined) return;
-    if (overlay === undefined) {
-      const created = createOverlay();
-      overlay = created;
-      loaded = created.loadFile(path.join(__dirname, 'renderer', 'overlay.html')).then(() => {
-        created.showInactive();
-        onShown();
-      });
-      send({ type: 'start', ticket });
-    }
-    const step: OpenStep = { id: message.id, label: message.label, state: message.state ?? 'pending' };
-    if (step.id === 'session' && message.waitFor !== undefined) {
-      waitFor = message.waitFor;
-      sessionLabel = step.label;
-    }
-    send({ type: 'step', step });
-  };
-
-  return new Promise(resolve => {
-    const child = spawn(cli.command, cli.args, { env: cli.env });
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (chunk: string) => {
-      pending += chunk;
-      let end = pending.indexOf('\n');
-      while (end >= 0) {
-        handle(pending.slice(0, end));
-        pending = pending.slice(end + 1);
-        end = pending.indexOf('\n');
+  const handle = (ticket: string, run: Run, event: Event): void => {
+    if (event.type === 'step' && event.id !== undefined && event.label !== undefined) {
+      if (run.overlay === undefined) {
+        const created = createOverlay();
+        run.overlay = created;
+        run.loaded = created.loadFile(path.join(__dirname, 'renderer', 'overlay.html')).then(() => {
+          created.showInactive();
+          onShown();
+        });
+        send(run, { type: 'start', ticket });
       }
-    });
-    child.stderr.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString('utf8');
-    });
-    child.on('close', code => {
-      const ok = code === 0;
-      const message = ok ? doneMessage : stderr.trim().replace(/^sluis: /, '');
-      const shown = overlay;
-      if (shown === undefined) {
-        resolve({ ok, message, overlayShown: false });
-        return;
+      if (event.id === 'session' && event.waitFor !== undefined) {
+        run.waitFor = event.waitFor;
+        run.sessionLabel = event.label;
       }
-      if (!ok) {
-        void loaded.then(() => shown.destroy());
-        resolve({ ok, message, overlayShown: true });
-        return;
-      }
-      resolve({ ok, message, overlayShown: true });
-      const waiting = waitFor !== undefined ? sessionStarted(waitFor, startedAt) : Promise.resolve(true);
+      send(run, { type: 'step', step: { id: event.id, label: event.label, state: event.state ?? 'pending' } });
+    } else if (event.type === 'failed' && run.overlay !== undefined) {
+      send(run, { type: 'failed', message: typeof event.message === 'string' ? event.message : 'Could not open it.' });
+      close(ticket, run, FAILED_HOLD_MS);
+    } else if (event.type === 'done' && run.overlay !== undefined) {
+      const waiting = run.waitFor !== undefined ? sessionStarted(run.waitFor, run.startedAt) : Promise.resolve(true);
       void waiting.then(started => {
-        if (waitFor !== undefined) {
-          send({
+        if (run.waitFor !== undefined) {
+          send(run, {
             type: 'step',
             step: started
-              ? { id: 'session', label: sessionLabel.replace(/^Handing the context to/, 'Context handed to'), state: 'done' }
+              ? { id: 'session', label: run.sessionLabel.replace(/^Handing the context to/, 'Context handed to'), state: 'done' }
               : { id: 'session', label: 'Still starting: check the terminal', state: 'skipped' },
           });
         }
-        send({ type: 'finish' });
-        setTimeout(() => {
-          if (!shown.isDestroyed()) shown.destroy();
-        }, HOLD_MS);
+        send(run, { type: 'finish' });
+        close(ticket, run, HOLD_MS);
       });
-    });
+    }
+  };
+
+  const update = (name: string): void => {
+    const ticket = TICKET_FILE.exec(name)?.[1];
+    if (ticket === undefined) return;
+    const events = readEvents(path.join(dir, name));
+    const id = runId(events);
+    if (id === undefined) return;
+    let run = runs.get(ticket);
+    if (run?.id !== id) {
+      run = { id, seen: 0, startedAt: Date.now() - 1000, loaded: Promise.resolve(), sessionLabel: '' };
+      runs.set(ticket, run);
+    }
+    for (const event of events.slice(run.seen)) handle(ticket, run, event);
+    run.seen = events.length;
+  };
+
+  for (const name of fs.readdirSync(dir)) {
+    const ticket = TICKET_FILE.exec(name)?.[1];
+    const id = runId(readEvents(path.join(dir, name)));
+    if (ticket !== undefined && id !== undefined) {
+      runs.set(ticket, { id, seen: Number.MAX_SAFE_INTEGER, startedAt: 0, loaded: Promise.resolve(), sessionLabel: '' });
+    }
+  }
+  fs.watch(dir, (_kind, name) => {
+    if (typeof name === 'string') update(name);
   });
+
+  return {
+    dismiss: ticket => {
+      const run = runs.get(ticket);
+      if (run !== undefined) close(ticket, run, 0);
+    },
+  };
 }

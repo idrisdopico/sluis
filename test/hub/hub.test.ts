@@ -6,7 +6,16 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createFileTabStore } from '../../src/adapters/tabs/file';
 import { shellLine } from '../../src/adapters/terminal/iterm';
-import { closeChecks, closeTab, goToTab, listTabs, openTab, sessionContext } from '../../src/cli/hub';
+import {
+  closeChecks,
+  closeTab,
+  goToTab,
+  listTabs,
+  openTab,
+  openTabWithProgress,
+  progressFile,
+  sessionContext,
+} from '../../src/cli/hub';
 import type { Hub } from '../../src/cli/hub';
 import type { OpenStep } from '../../src/domains/workspace';
 import type { FlowProgress } from '../../src/ports/flow';
@@ -130,6 +139,35 @@ describe('openTab', () => {
       label: 'Handing the context to Agent',
       state: 'active',
       waitFor: path.join(stateDir, 'context', 'ABC-1.session'),
+    });
+  });
+
+  it('leaves every step in the progress file the app watches, from begin to done', () => {
+    const { hub } = fakeHub('planned', true);
+
+    openTabWithProgress(hub, 'ABC-1');
+
+    const events = fs
+      .readFileSync(progressFile(hub, 'ABC-1'), 'utf8')
+      .trim()
+      .split('\n')
+      .map(line => JSON.parse(line) as { type: string });
+    expect(events[0]?.type).toBe('begin');
+    expect(events.filter(event => event.type === 'step')).toHaveLength(16);
+    expect(events.at(-1)).toEqual({ type: 'done' });
+  });
+
+  it('ends the progress file with the failure when the open fails', () => {
+    const { hub } = fakeHub('planned', true);
+    hub.flow.fetchTicket = () => {
+      throw new Error('ABC-1 was not found in the tracker. Check the key.');
+    };
+
+    expect(() => openTabWithProgress(hub, 'ABC-1')).toThrow('not found');
+    const last = fs.readFileSync(progressFile(hub, 'ABC-1'), 'utf8').trim().split('\n').at(-1) ?? '';
+    expect(JSON.parse(last)).toEqual({
+      type: 'failed',
+      message: 'ABC-1 was not found in the tracker. Check the key.',
     });
   });
 

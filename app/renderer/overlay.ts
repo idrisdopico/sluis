@@ -2,11 +2,12 @@ import type { OpenStep, OpenStepState } from '../../src/domains/workspace';
 
 import type { SluisBridge } from '../bridge';
 
-const STATE_TEXT: Record<OpenStepState, string> = {
+const STATE_TEXT: Record<OpenStepState | 'failed', string> = {
   pending: 'waiting',
   active: 'in progress',
   done: 'done',
   skipped: 'skipped',
+  failed: 'failed',
 };
 
 function bridge(): SluisBridge {
@@ -20,7 +21,7 @@ const heading = document.getElementById('heading') as HTMLHeadingElement;
 const list = document.getElementById('steps') as HTMLOListElement;
 const rows = new Map<string, HTMLLIElement>();
 
-function show(step: OpenStep): void {
+function show(step: Omit<OpenStep, 'state'> & { state: OpenStepState | 'failed' }): void {
   let row = rows.get(step.id);
   if (row === undefined) {
     row = document.createElement('li');
@@ -42,5 +43,11 @@ function show(step: OpenStep): void {
 bridge().onOpenProgress(event => {
   if (event.type === 'start') heading.textContent = `Opening ${event.ticket}`;
   else if (event.type === 'step') show(event.step);
-  else document.body.classList.add('leaving');
+  else if (event.type === 'failed') {
+    heading.textContent = heading.textContent.replace(/^Opening/, 'Could not open');
+    const active = [...rows.values()].find(row => row.dataset.state === 'active');
+    const id = [...rows.entries()].find(([, row]) => row === active)?.[0] ?? 'ticket';
+    show({ id: id as OpenStep['id'], label: event.message, state: 'failed' });
+    setTimeout(() => document.body.classList.add('leaving'), 2100);
+  } else document.body.classList.add('leaving');
 });

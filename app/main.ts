@@ -1,4 +1,5 @@
 import { execFile, execFileSync } from 'node:child_process';
+import os from 'node:os';
 import path from 'node:path';
 
 import { BrowserWindow, Menu, Tray, app, globalShortcut, ipcMain, nativeImage, screen } from 'electron';
@@ -6,7 +7,7 @@ import { BrowserWindow, Menu, Tray, app, globalShortcut, ipcMain, nativeImage, s
 import type { TabView } from '../src/domains/status';
 
 import type { CliResult } from './bridge';
-import { openWithOverlay } from './overlay';
+import { watchOpens } from './overlay';
 
 const SHORTCUT = 'Control+Command+Space';
 const SHORTCUT_LABEL = '⌃⌘Space';
@@ -63,6 +64,7 @@ function ticketArg(value: unknown): string | undefined {
 }
 
 let panel: BrowserWindow | undefined;
+let overlays: ReturnType<typeof watchOpens> | undefined;
 let tray: Tray | undefined;
 
 function createPanel(): BrowserWindow {
@@ -141,13 +143,13 @@ ipcMain.handle('tabs', () => readTabs());
 ipcMain.handle('open', async (_event, value: unknown): Promise<CliResult> => {
   const ticket = ticketArg(value);
   if (ticket === undefined) return { ok: false, message: 'Not a ticket key.' };
-  const result = await openWithOverlay(
-    ticket,
-    { command: process.execPath, args: [cliScript(), 'open', ticket, '--progress'], env: cliEnv },
-    () => panel?.hide(),
-  );
-  if (result.ok) panel?.hide();
-  else if (result.overlayShown) await showPanel();
+  const result = await runCli(['open', ticket]);
+  if (result.ok) {
+    panel?.hide();
+  } else {
+    overlays?.dismiss(ticket);
+    await showPanel();
+  }
   void refresh();
   return { ok: result.ok, message: result.message };
 });
@@ -181,6 +183,7 @@ if (!app.requestSingleInstanceLock()) {
     const menu = trayMenu(shortcutOk);
     tray.on('click', togglePanel);
     tray.on('right-click', () => tray?.popUpContextMenu(menu));
+    overlays = watchOpens(path.join(os.homedir(), '.sluis', 'progress'), () => panel?.hide());
     setInterval(() => void refresh(), REFRESH_MS);
     void refresh();
     void showPanel();

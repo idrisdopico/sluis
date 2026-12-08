@@ -14,7 +14,7 @@ import {
   createHub,
   goToTab,
   listTabs,
-  openTab,
+  openTabWithProgress,
   sessionContext,
   sessionMarker,
 } from './hub';
@@ -22,7 +22,6 @@ import { approvalStore, createFlow } from './setup';
 
 const USAGE = [
   'usage: sluis open <ticket>               open or switch to the ticket\'s tab',
-  '       sluis open <ticket> --progress     the same, reporting each step as a JSON line',
   '       sluis go <1-9>                    switch to the tab at that place in the list',
   '       sluis tabs [--json | --alfred [query]]',
   '       sluis session-context              SessionStart hook: the tab context of $SLUIS_CONTEXT',
@@ -120,13 +119,7 @@ function run(args: string[]): number {
   if (command === 'approve') return approve(first, second);
   if (command === 'tabs') return tabs(first, second);
   if (command === 'open' && first) {
-    const hub = createHub(loadHubConfig());
-    if (second !== '--progress') {
-      console.log(openTab(hub, first.toUpperCase()));
-      return 0;
-    }
-    const message = openTab(hub, first.toUpperCase(), step => console.log(JSON.stringify({ type: 'step', ...step })));
-    console.log(JSON.stringify({ type: 'done', message }));
+    console.log(openTabWithProgress(createHub(loadHubConfig()), first.toUpperCase()));
     return 0;
   }
   if (command === 'session-context') return printSessionContext();

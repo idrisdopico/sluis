@@ -207,6 +207,29 @@ export function openTab(hub: Hub, ticket: string, report: (step: OpenStep) => vo
     : `Opened ${ticket} on workspace ${plan.workspace}; nothing left for an agent to do.`;
 }
 
+export function progressFile(hub: Hub, ticket: string): string {
+  return path.join(hub.config.stateDir, 'progress', `${ticket}.jsonl`);
+}
+
+// Every open leaves its steps in a progress file, whoever started it; the app watches the
+// folder and shows the loading screen for each new run.
+export function openTabWithProgress(hub: Hub, ticket: string): string {
+  if (!isTicketKey(ticket)) return openTab(hub, ticket);
+  const file = progressFile(hub, ticket);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const write = (event: object): void => fs.appendFileSync(file, `${JSON.stringify(event)}\n`);
+  fs.writeFileSync(file, '');
+  write({ type: 'begin', run: `${process.pid}-${Date.now()}` });
+  try {
+    const message = openTab(hub, ticket, step => write({ type: 'step', ...step }));
+    write({ type: 'done' });
+    return message;
+  } catch (error) {
+    write({ type: 'failed', message: error instanceof Error ? error.message : String(error) });
+    throw error;
+  }
+}
+
 export function listTabs(hub: Hub): TabView[] {
   return viewTabs(
     hub.tabs.list().map(tab => ({

@@ -6,6 +6,7 @@ export type CliResult = { ok: boolean; message: string };
 export type OpenProgress =
   | { type: 'start'; ticket: string }
   | { type: 'step'; step: OpenStep }
+  | { type: 'failed'; message: string }
   | { type: 'finish' };
 
 export type SluisBridge = {

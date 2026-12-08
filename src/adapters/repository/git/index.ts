@@ -1,0 +1,41 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+
+import type { Repository } from '../../../ports/repository';
+
+function git(dir: string, args: string[]): string {
+  return execFileSync('git', ['-C', dir, ...args], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  }).trim();
+}
+
+function plural(count: number, word: string): string {
+  return `${count} ${word}${count === 1 ? '' : 's'}`;
+}
+
+export function createGitRepository(): Repository {
+  return {
+    currentBranch: dir => {
+      try {
+        const branch = git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']);
+        return branch === '' || branch === 'HEAD' ? undefined : branch;
+      } catch {
+        return undefined;
+      }
+    },
+    pendingWork: dir => {
+      if (!fs.existsSync(dir)) return [];
+      try {
+        const changes = git(dir, ['status', '--porcelain']).split('\n').filter(line => line !== '');
+        const unpushed = Number(git(dir, ['rev-list', '--count', 'HEAD', '--not', '--remotes']));
+        return [
+          ...(changes.length > 0 ? [`${plural(changes.length, 'uncommitted change')} in ${dir}`] : []),
+          ...(unpushed > 0 ? [`${plural(unpushed, 'commit')} not pushed in ${dir}`] : []),
+        ];
+      } catch {
+        return [`Could not check ${dir} for unpushed work`];
+      }
+    },
+  };
+}

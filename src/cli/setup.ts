@@ -1,0 +1,68 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { createFileApprovalStore } from '../adapters/approvals/file';
+import { createPluginFlow } from '../adapters/flow/plugin';
+import { createGitRepository } from '../adapters/repository/git';
+import { isGate } from '../domains/gate';
+import type { Approval, GateContext } from '../domains/gate';
+import type { FlowProvider } from '../ports/flow';
+
+const home = path.join(os.homedir(), '.sluis');
+const approvalsDir = path.join(home, 'approvals');
+
+const PROTECTED_IN_REPO = [
+  'src/domains/gate',
+  'test/gate',
+  'test/architecture.test.ts',
+  'architecture.js',
+  'eslint.config.js',
+  'dist',
+  'src/cli/setup.ts',
+  'src/cli/hook.ts',
+  '.githooks',
+];
+
+function repoRoot(start: string): string | undefined {
+  let dir = start;
+  while (dir !== path.dirname(dir)) {
+    if (fs.existsSync(path.join(dir, 'architecture.js'))) return dir;
+    dir = path.dirname(dir);
+  }
+  return undefined;
+}
+
+export function createFlow(): FlowProvider {
+  return createPluginFlow({
+    artifactRoot: process.env.SLUIS_ARTIFACT_ROOT ?? path.join(home, 'artifacts'),
+    handoffState: process.env.SLUIS_HANDOFF_STATE ?? 'In Review',
+  });
+}
+
+export const approvalStore = createFileApprovalStore(approvalsDir);
+
+export function createGateContext(): GateContext {
+  const root = repoRoot(import.meta.dirname);
+  const flow = createFlow();
+  const repository = createGitRepository();
+
+  return {
+    baseBranches: (process.env.SLUIS_BASE_BRANCHES ?? 'main,master,develop').split(','),
+    protectedPaths: [
+      home,
+      path.join(os.homedir(), '.claude', 'settings.json'),
+      ...(root === undefined ? [] : PROTECTED_IN_REPO.map(p => path.join(root, p))),
+    ],
+    now: () => new Date(),
+    currentBranch: repository.currentBranch,
+    handoffTicket: flow.handoffTicket,
+    findApproval: (gate, subject): Approval | undefined => {
+      const stored = approvalStore.find(gate, subject);
+      return stored !== undefined && isGate(stored.gate)
+        ? { gate: stored.gate, subject: stored.subject, approvedAt: stored.approvedAt }
+        : undefined;
+    },
+    consumeApproval: approval => approvalStore.remove(approval.gate, approval.subject),
+  };
+}

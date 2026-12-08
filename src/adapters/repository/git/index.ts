@@ -24,6 +24,14 @@ export function createGitRepository(): Repository {
         return undefined;
       }
     },
+    topLevel: dir => {
+      try {
+        const top = git(dir, ['rev-parse', '--show-toplevel']);
+        return top === '' ? undefined : fs.realpathSync(top);
+      } catch {
+        return undefined;
+      }
+    },
     pendingWork: dir => {
       if (!fs.existsSync(dir)) return [];
       try {

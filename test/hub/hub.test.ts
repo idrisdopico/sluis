@@ -72,7 +72,11 @@ function fakeHub(
     terminal: { openWindow: launch => calls.terminals.push(launch) },
     browser: { openWindow: url => calls.browsers.push(url) },
     tabs: createFileTabStore(path.join(stateDir, 'tabs.json')),
-    repository: { currentBranch: () => undefined, pendingWork: () => pendingWork },
+    repository: {
+      currentBranch: () => undefined,
+      topLevel: () => undefined,
+      pendingWork: () => pendingWork,
+    },
   };
   return { hub, calls };
 }

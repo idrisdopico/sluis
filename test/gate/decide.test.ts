@@ -9,6 +9,8 @@ function setup(approvals: Approval[] = [], branch: string | null = 'feat/ABC-1-t
   const consumed: Approval[] = [];
   const context: GateContext = {
     baseBranches: ['main', 'develop'],
+    directPushRepos: ['/personal'],
+    topLevel: dir => (dir.startsWith('/personal') ? '/personal' : dir),
     protectedPaths: ['/sluis/src/domains/gate', '/sluis/architecture.js', '/home/.sluis'],
     now: () => NOW,
     currentBranch: dir => (dir === '/other' ? 'main' : (branch ?? undefined)),
@@ -238,5 +240,36 @@ describe('decide: protected files', () => {
     const { context } = setup([approval('protectedEdit', 'sluis', 31)]);
 
     expect(decide(edit('/sluis/architecture.js'), context).allowed).toBe(false);
+  });
+});
+
+describe('decide: repositories that allow pushing to the base branch', () => {
+  const { context, bash } = setup([approval('forcePush', 'main')], 'main');
+
+  it.each(['git push', 'git push origin main', 'git push -u origin main', 'git -C /personal push origin main'])(
+    'allows a plain push in a listed repository: %s',
+    command => {
+      expect(decide(bash(command, '/personal'), context)).toEqual({ allowed: true });
+    },
+  );
+
+  it.each([
+    'git push --force origin main',
+    'git push --force-with-lease',
+    'git push origin +main',
+    'git push origin :main',
+    'git push --delete origin main',
+  ])('still blocks rewriting or deleting the base branch there, even with an approval: %s', command => {
+    expect(decide(bash(command, '/personal'), context)).toMatchObject({
+      allowed: false,
+      reason: expect.stringContaining("Force-pushing or deleting the base branch 'main'"),
+    });
+  });
+
+  it('keeps blocking the base branch in a repository that is not listed', () => {
+    expect(decide(bash('git push origin main', '/repo'), context)).toMatchObject({
+      allowed: false,
+      reason: expect.stringContaining("Pushing to the base branch 'main' is never allowed."),
+    });
   });
 });

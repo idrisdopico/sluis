@@ -42,6 +42,29 @@ export function createFlow(): FlowProvider {
 
 export const approvalStore = createFileApprovalStore(approvalsDir);
 
+function expandHome(value: string): string {
+  return value.replace(/^~(?=$|\/)/, os.homedir());
+}
+
+// Repositories where a plain push to the base branch is allowed. Lives in the protected
+// ~/.sluis folder so an agent cannot add one, and keeps local paths out of this repo.
+function directPushRepos(): string[] {
+  const file = path.join(home, 'gate.json');
+  if (!fs.existsSync(file)) return [];
+  try {
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as { directPushRepos?: unknown };
+    if (!Array.isArray(raw.directPushRepos)) return [];
+    return raw.directPushRepos
+      .filter((entry): entry is string => typeof entry === 'string' && entry !== '')
+      .map(entry => {
+        const dir = path.resolve(expandHome(entry));
+        return fs.existsSync(dir) ? fs.realpathSync(dir) : dir;
+      });
+  } catch {
+    return [];
+  }
+}
+
 export function createGateContext(): GateContext {
   const root = repoRoot(import.meta.dirname);
   const flow = createFlow();
@@ -49,6 +72,8 @@ export function createGateContext(): GateContext {
 
   return {
     baseBranches: (process.env.SLUIS_BASE_BRANCHES ?? 'main,master,develop').split(','),
+    directPushRepos: directPushRepos(),
+    topLevel: repository.topLevel,
     protectedPaths: [
       home,
       path.join(os.homedir(), '.claude', 'settings.json'),

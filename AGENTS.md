@@ -63,7 +63,7 @@ Six rules, all enforced by ESLint. The allowed directions are in `architecture.j
 
 `dist/hook.mjs` runs as a Claude Code `PreToolUse` hook before every Bash, Edit and Write call, in every session. The rules are in `src/domains/gate/`, the cases in `test/gate/decide.test.ts`.
 
-- Never allowed: a push to a base branch (`main`, `master`, `develop`), forced or not, merging a pull request, skipping git hooks (`--no-verify`, `git commit -n`, changing `core.hooksPath`), running `sluis approve`.
+- Never allowed: a push to a base branch (`main`, `master`, `develop`), forced or not, except a plain push in a repository listed in `~/.sluis/gate.json` (`directPushRepos`, protected; this repo is one, so here you commit and push to `main`); rewriting or deleting a base branch stays blocked there too. Also never: merging a pull request, skipping git hooks (`--no-verify`, `git commit -n`, changing `core.hooksPath`), running `sluis approve`.
 - Needs `sluis approve ready <ticket>`: marking a pull request ready, or opening one that is not a draft.
 - Needs `sluis approve handoff <ticket>`: moving a ticket to its review state.
 - Needs `sluis approve forcePush <ticket>`: a force push (`--force`, `--force-with-lease`, `-f`, a `+` refspec) to a branch that is not a base branch. One push, valid for 15 minutes. The ticket comes from the target branch's name.

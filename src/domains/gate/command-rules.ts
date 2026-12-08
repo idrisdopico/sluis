@@ -10,6 +10,8 @@ export type Finding =
 
 export type CommandContext = {
   baseBranches: readonly string[];
+  directPushRepos: readonly string[];
+  topLevel: (dir: string) => string | undefined;
   currentBranch: (dir: string) => string | undefined;
   handoffTicket: (words: readonly string[]) => string | undefined;
 };
@@ -102,13 +104,21 @@ function checkPush(
   if (targets.some(target => target === undefined)) {
     return [deny('Cannot tell which branch this push goes to.')];
   }
-  const base = targets.find(target => context.baseBranches.includes(target ?? ''));
-  if (base !== undefined) {
-    return [deny(`Pushing to the base branch '${base}' is never allowed.`)];
-  }
-
   const isForcePush =
     flags.some(isForce) || refspecs.some(spec => spec.startsWith('+'));
+  const isDelete =
+    flags.includes('--delete') || flags.includes('-d') || refspecs.some(spec => spec.startsWith(':'));
+
+  const base = targets.find(target => context.baseBranches.includes(target ?? ''));
+  if (base !== undefined) {
+    const repo = context.topLevel(dir);
+    const listed = repo !== undefined && context.directPushRepos.includes(repo);
+    if (!listed) return [deny(`Pushing to the base branch '${base}' is never allowed.`)];
+    if (isForcePush || isDelete) {
+      return [deny(`Force-pushing or deleting the base branch '${base}' is never allowed.`)];
+    }
+  }
+
   if (!isForcePush) return [];
   return targets.map(target => ({
     kind: 'approval',

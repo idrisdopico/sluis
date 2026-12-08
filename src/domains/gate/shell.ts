@@ -1,8 +1,14 @@
 const SEPARATORS = new Set([';', '&', '|', '\n', '(', ')', '{', '}', '`']);
+const TARGET_END = /[\s;&|()<>`]/;
+
+export type Redirect = { write: boolean; target: string };
+
+export type Segment = { words: string[]; redirects: Redirect[] };
 
 type State = {
-  segments: string[][];
+  segments: Segment[];
   words: string[];
+  redirects: Redirect[];
   word: string;
   hasWord: boolean;
 };
@@ -15,8 +21,11 @@ function endWord(state: State): void {
 
 function endSegment(state: State): void {
   endWord(state);
-  if (state.words.length > 0) state.segments.push(state.words);
+  if (state.words.length > 0 || state.redirects.length > 0) {
+    state.segments.push({ words: state.words, redirects: state.redirects });
+  }
   state.words = [];
+  state.redirects = [];
 }
 
 function readQuoted(command: string, start: number, quote: string, state: State): number {
@@ -28,6 +37,38 @@ function readQuoted(command: string, start: number, quote: string, state: State)
   }
   state.hasWord = true;
   return i;
+}
+
+// A redirect is never a word of the command: `git push origin 2>&1` pushes the current
+// branch, not a branch called `2>&1`. Its target is kept apart, for the protected-path check.
+function readRedirect(command: string, start: number, state: State): number {
+  if (/^\d+$/.test(state.word)) {
+    state.word = '';
+    state.hasWord = false;
+  } else {
+    endWord(state);
+  }
+  let i = start;
+  const write = command[i] === '>';
+  i += 1;
+  if (command[i] === '>' || command[i] === '<' || command[i] === '|') i += 1;
+  if (command[i] === '&') i += 1;
+  while (command[i] === ' ' || command[i] === '\t') i += 1;
+
+  let target = '';
+  while (i < command.length && !TARGET_END.test(command[i] ?? '')) {
+    const char = command[i] ?? '';
+    if (char === "'" || char === '"') {
+      const end = command.indexOf(char, i + 1);
+      target += command.slice(i + 1, end === -1 ? undefined : end);
+      i = end === -1 ? command.length : end + 1;
+    } else {
+      target += char;
+      i += 1;
+    }
+  }
+  if (target !== '' && !/^(\d+|-)$/.test(target)) state.redirects.push({ write, target });
+  return i - 1;
 }
 
 function skipComment(command: string, start: number): number {
@@ -42,8 +83,8 @@ function substitutions(command: string): string[] {
   return [...inner, ...backticks];
 }
 
-function splitTopLevel(command: string): string[][] {
-  const state: State = { segments: [], words: [], word: '', hasWord: false };
+function splitTopLevel(command: string): Segment[] {
+  const state: State = { segments: [], words: [], redirects: [], word: '', hasWord: false };
 
   for (let i = 0; i < command.length; i += 1) {
     const char = command[i] ?? '';
@@ -55,6 +96,10 @@ function splitTopLevel(command: string): string[][] {
       state.hasWord = true;
     } else if (char === '#' && !state.hasWord) {
       i = skipComment(command, i);
+    } else if (char === '>' || char === '<') {
+      i = readRedirect(command, i, state);
+    } else if (char === '&' && command[i + 1] === '>') {
+      i = readRedirect(command, i + 1, state);
     } else if (SEPARATORS.has(char)) {
       endSegment(state);
     } else if (char === ' ' || char === '\t') {
@@ -68,9 +113,15 @@ function splitTopLevel(command: string): string[][] {
   return state.segments;
 }
 
-export function splitCommand(command: string): string[][] {
+export function splitSegments(command: string): Segment[] {
   return [
     ...splitTopLevel(command),
     ...substitutions(command).flatMap(inner => splitTopLevel(inner)),
   ];
+}
+
+export function splitCommand(command: string): string[][] {
+  return splitSegments(command)
+    .map(segment => segment.words)
+    .filter(words => words.length > 0);
 }

@@ -2,13 +2,16 @@ import os from 'node:os';
 import path from 'node:path';
 
 import type { Gate } from './approval';
-import { splitCommand } from './shell';
+import { PROTECTED_SUBJECT, assignments, protectedWrite } from './protected-writes';
+import type { Variables } from './protected-writes';
+import { splitSegments } from './shell';
 
 export type Finding =
   | { kind: 'deny'; reason: string }
   | { kind: 'approval'; gate: Gate; subject: string; action: string };
 
 export type CommandContext = {
+  protectedPaths: readonly string[];
   baseBranches: readonly string[];
   directPushRepos: readonly string[];
   topLevel: (dir: string) => string | undefined;
@@ -216,10 +219,11 @@ function checkSegment(
   words: readonly string[],
   dir: string,
   context: CommandContext,
+  variables: Variables,
 ): Finding[] {
   const exe = path.basename(words[0] ?? '');
   const nested = nestedCommand(words);
-  if (nested !== undefined) return checkCommand(nested, dir, context);
+  if (nested !== undefined) return checkCommand(nested, dir, context, new Map(variables));
 
   if (words.includes('approve') && words.some(word => /sluis/.test(word))) {
     return [deny('Only the developer approves a gate, in their own terminal.')];
@@ -241,25 +245,39 @@ function checkSegment(
   return [];
 }
 
+function protectedFinding(file: string): Finding {
+  return {
+    kind: 'approval',
+    gate: 'protectedEdit',
+    subject: PROTECTED_SUBJECT,
+    action: `Changing the protected path ${file} from the shell`,
+  };
+}
+
 export function checkCommand(
   command: string,
   cwd: string,
   context: CommandContext,
+  variables: Variables = new Map(),
 ): Finding[] {
   const findings: Finding[] = [];
   let dir: string | undefined = cwd;
 
-  for (const segment of splitCommand(command)) {
-    const words = stripPrefixes(segment);
+  for (const segment of splitSegments(command)) {
+    if (assignments(segment.words, variables)) continue;
+    const words = stripPrefixes(segment.words);
+    const written = protectedWrite(segment, words, dir ?? cwd, variables, context.protectedPaths);
+    if (written !== undefined) findings.push(protectedFinding(written));
+    if (words.length === 0) continue;
     if (words[0] === 'cd') {
       dir = changeDir(dir, words[1]);
     } else if (dir === undefined) {
       const isPush = path.basename(words[0] ?? '') === 'git' && words.includes('push');
-      if (isPush || checkSegment(words, cwd, context).length > 0) {
+      if (isPush || checkSegment(words, cwd, context, variables).length > 0) {
         findings.push(deny('Cannot tell which folder this command runs in.'));
       }
     } else {
-      findings.push(...checkSegment(words, dir, context));
+      findings.push(...checkSegment(words, dir, context, variables));
     }
   }
   return findings;

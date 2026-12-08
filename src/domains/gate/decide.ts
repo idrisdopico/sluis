@@ -4,6 +4,7 @@ import type { Approval, Gate } from './approval';
 import { isFresh, isSingleUse } from './approval';
 import { checkCommand } from './command-rules';
 import type { CommandContext, Finding } from './command-rules';
+import { PROTECTED_SUBJECT, isInside } from './protected-writes';
 
 export type ToolCall = {
   tool: string;
@@ -13,7 +14,6 @@ export type ToolCall = {
 };
 
 export type GateContext = CommandContext & {
-  protectedPaths: readonly string[];
   now: () => Date;
   findApproval: (gate: Gate, subject: string) => Approval | undefined;
   consumeApproval: (approval: Approval) => void;
@@ -22,12 +22,6 @@ export type GateContext = CommandContext & {
 export type Decision = { allowed: true } | { allowed: false; reason: string };
 
 const FILE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
-const PROTECTED_SUBJECT = 'sluis';
-
-function isInside(file: string, protectedPath: string): boolean {
-  const relative = path.relative(protectedPath, file);
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
-}
 
 function fileFindings(call: ToolCall, context: GateContext): Finding[] {
   if (!FILE_TOOLS.has(call.tool) || call.filePath === undefined) return [];

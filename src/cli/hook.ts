@@ -3,7 +3,6 @@ import type { ToolCall } from '../domains/gate';
 
 import { createGateContext } from './setup';
 
-const RELEVANT_COMMAND = /push|commit|hookspath|\bgh\b|approve|transition|\.sluis|eval|-c\b/i;
 const BLOCK = 2;
 
 function readToolCall(raw: string): ToolCall | undefined {
@@ -24,7 +23,7 @@ function readToolCall(raw: string): ToolCall | undefined {
 
 function isWorthChecking(call: ToolCall): boolean {
   if (call.tool !== 'Bash') return call.filePath !== undefined;
-  return call.command !== undefined && RELEVANT_COMMAND.test(call.command);
+  return call.command !== undefined;
 }
 
 async function readStdin(): Promise<string> {

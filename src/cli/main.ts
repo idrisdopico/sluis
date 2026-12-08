@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
+import path from 'node:path';
 
 import { GATES, isGate } from '../domains/gate';
 import { FLOW_STAGES } from '../ports/flow';
@@ -7,11 +8,21 @@ import type { FlowStage } from '../ports/flow';
 
 import { alfredItems, stageBar } from './alfred';
 import { loadHubConfig } from './config';
-import { closeChecks, closeTab, createHub, goToTab, listTabs, openTab, sessionContext } from './hub';
+import {
+  closeChecks,
+  closeTab,
+  createHub,
+  goToTab,
+  listTabs,
+  openTab,
+  sessionContext,
+  sessionMarker,
+} from './hub';
 import { approvalStore, createFlow } from './setup';
 
 const USAGE = [
   'usage: sluis open <ticket>               open or switch to the ticket\'s tab',
+  '       sluis open <ticket> --progress     the same, reporting each step as a JSON line',
   '       sluis go <1-9>                    switch to the tab at that place in the list',
   '       sluis tabs [--json | --alfred [query]]',
   '       sluis session-context              SessionStart hook: the tab context of $SLUIS_CONTEXT',
@@ -79,6 +90,8 @@ function printSessionContext(): number {
   if (file === undefined || file === '') return 0;
   const context = sessionContext(createHub(loadHubConfig()), file);
   if (context === undefined) return 0;
+  const ticket = path.basename(file, '.md');
+  fs.writeFileSync(sessionMarker(createHub(loadHubConfig()), ticket), new Date().toISOString());
   console.log(
     JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: context } }),
   );
@@ -107,7 +120,13 @@ function run(args: string[]): number {
   if (command === 'approve') return approve(first, second);
   if (command === 'tabs') return tabs(first, second);
   if (command === 'open' && first) {
-    console.log(openTab(createHub(loadHubConfig()), first.toUpperCase()));
+    const hub = createHub(loadHubConfig());
+    if (second !== '--progress') {
+      console.log(openTab(hub, first.toUpperCase()));
+      return 0;
+    }
+    const message = openTab(hub, first.toUpperCase(), step => console.log(JSON.stringify({ type: 'step', ...step })));
+    console.log(JSON.stringify({ type: 'done', message }));
     return 0;
   }
   if (command === 'session-context') return printSessionContext();

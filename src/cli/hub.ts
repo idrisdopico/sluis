@@ -11,7 +11,8 @@ import { createAerospace } from '../adapters/windows/aerospace';
 import { closeWarnings, statusOf, viewTabs } from '../domains/status';
 import type { TabView } from '../domains/status';
 import { taskFrom } from '../domains/task';
-import { MAIN_WORKSPACE, isTicketKey, planOpen } from '../domains/workspace';
+import { MAIN_WORKSPACE, OPEN_STEPS, isTicketKey, planOpen } from '../domains/workspace';
+import type { OpenStep, OpenStepId } from '../domains/workspace';
 import type { Browser } from '../ports/browser';
 import type { FlowProvider } from '../ports/flow';
 import type { Repository } from '../ports/repository';
@@ -104,10 +105,31 @@ function reopenPrompt(hub: Hub, ticket: string): string {
   ].join(' ');
 }
 
-export function openTab(hub: Hub, ticket: string): string {
+export function sessionMarker(hub: Hub, ticket: string): string {
+  return path.join(hub.config.stateDir, 'context', `${ticket}.session`);
+}
+
+function agentName(hub: Hub): string {
+  const name = hub.config.agentCommand.split(' ')[0] ?? 'agent';
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+export function openTab(hub: Hub, ticket: string, report: (step: OpenStep) => void = () => undefined): string {
   if (!isTicketKey(ticket)) throw new Error(`'${ticket}' is not a ticket key.`);
 
   const existing = hub.tabs.list().find(tab => tab.ticket === ticket);
+  if (existing === undefined) {
+    const labels: Record<OpenStepId, string> = {
+      ticket: `Looking up ${ticket} in the tracker`,
+      workspace: `Creating workspace ${ticket}`,
+      context: 'Writing the tab context',
+      agent: `Starting ${agentName(hub)} in a terminal`,
+      browser: `Opening the ticket in ${hub.config.browserApp}`,
+      session: `Handing the context to ${agentName(hub)}`,
+    };
+    for (const id of OPEN_STEPS) report({ id, label: labels[id], state: id === 'ticket' ? 'active' : 'pending' });
+  }
+
   const task = taskFrom(hub.flow.describeTask(ticket));
   const info = existing ?? { ...hub.flow.fetchTicket(ticket), dir: hub.flow.workDir(ticket) };
   const plan = planOpen({
@@ -118,8 +140,15 @@ export function openTab(hub: Hub, ticket: string): string {
     closed: 'closed' in info && info.closed,
   });
 
+  if (plan.kind === 'switch') {
+    hub.windows.focusWorkspace(plan.workspace);
+    return `Switched to ${ticket}.`;
+  }
+  report({ id: 'ticket', label: `${ticket}: ${info.title}`, state: 'done' });
+
+  report({ id: 'workspace', label: `Creating workspace ${plan.workspace}`, state: 'active' });
   hub.windows.focusWorkspace(plan.workspace);
-  if (plan.kind === 'switch') return `Switched to ${ticket}.`;
+  report({ id: 'workspace', label: `Workspace ${plan.workspace}`, state: 'done' });
 
   const tab: StoredTab = {
     ticket,
@@ -129,21 +158,49 @@ export function openTab(hub: Hub, ticket: string): string {
     dir: plan.dir,
     openedAt: new Date().toISOString(),
   };
+  report({ id: 'context', label: 'Writing the tab context', state: 'active' });
   const contextFile = writeContext(hub, tab);
+  report({ id: 'context', label: 'Tab context written', state: 'done' });
+
   const prompt = plan.askToReopen
     ? reopenPrompt(hub, ticket)
     : plan.agentStage !== undefined
       ? hub.flow.startCommand(plan.agentStage, ticket)
       : undefined;
+  const agentLabel = plan.askToReopen
+    ? `${agentName(hub)} asks whether to reopen ${ticket}`
+    : prompt !== undefined
+      ? `${agentName(hub)}: ${prompt}`
+      : 'Terminal only: nothing left for an agent to do';
 
+  report({ id: 'agent', label: agentLabel, state: 'active' });
   hub.terminal.openWindow({
     dir: plan.dir,
     title: `${ticket} ${info.title}`,
     command: prompt !== undefined ? `${hub.config.agentCommand} ${shellQuote(prompt)}` : 'clear',
     env: { SLUIS_TICKET: ticket, SLUIS_CONTEXT: contextFile },
   });
-  if (plan.browserUrl !== undefined) hub.browser.openWindow(plan.browserUrl);
+  report({ id: 'agent', label: agentLabel, state: 'done' });
+
+  if (plan.browserUrl !== undefined) {
+    report({ id: 'browser', label: `Opening the ticket in ${hub.config.browserApp}`, state: 'active' });
+    hub.browser.openWindow(plan.browserUrl);
+    report({ id: 'browser', label: `Ticket open in ${hub.config.browserApp}`, state: 'done' });
+  } else {
+    report({ id: 'browser', label: 'No ticket page to open', state: 'skipped' });
+  }
   hub.tabs.save(tab);
+
+  report(
+    prompt !== undefined
+      ? {
+          id: 'session',
+          label: `Handing the context to ${agentName(hub)}`,
+          state: 'active',
+          waitFor: sessionMarker(hub, ticket),
+        }
+      : { id: 'session', label: 'No agent session to hand the context to', state: 'skipped' },
+  );
 
   return prompt !== undefined
     ? `Opened ${ticket} on workspace ${plan.workspace}, started: ${prompt}`

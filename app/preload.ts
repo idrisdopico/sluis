@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 
 import type { TabView } from '../src/domains/status';
 
-import type { SluisBridge } from './bridge';
+import type { OpenProgress, SluisBridge } from './bridge';
 
 const bridge: SluisBridge = {
   tabs: () => ipcRenderer.invoke('tabs'),
@@ -15,6 +15,9 @@ const bridge: SluisBridge = {
   },
   onShown: listener => {
     ipcRenderer.on('shown', () => listener());
+  },
+  onOpenProgress: listener => {
+    ipcRenderer.on('open-progress', (_event, progress: OpenProgress) => listener(progress));
   },
 };
 

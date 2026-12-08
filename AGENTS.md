@@ -38,7 +38,7 @@ TypeScript is pinned to 6 and ESLint to 9: typescript-eslint does not support Ty
 
 ### The app
 
-`app/` is the menu bar app (Electron): a tray icon with the number of tabs that need you, and the panel on ctrl+cmd+space. It holds no logic. It runs the bundled CLI (`tabs --json`, `open`, `close --check`, `close --force`) through Electron's own Node, and imports only types from `src`. A change the panel needs goes into the CLI first. The renderer builds the DOM with `textContent`, never HTML strings: ticket titles come from the tracker. `app/icon/draw.ts` draws the icons; rerun it with `pnpm exec tsx app/icon/draw.ts` and rebuild `icon.icns` after changing it.
+`app/` is the menu bar app (Electron): a tray icon with the number of tabs that need you, and the panel on ctrl+cmd+space. It holds no logic. It runs the bundled CLI (`tabs --json`, `open`, `close --check`, `close --force`) through Electron's own Node, and imports only types from `src`. A change the panel needs goes into the CLI first. Opening a new tab shows `app/overlay.ts`, fed by `sluis open <KEY> --progress`; the step ids are `OPEN_STEPS` in the workspace domain, and the session step finishes when `session-context` writes its marker. The renderer builds the DOM with `textContent`, never HTML strings: ticket titles come from the tracker. `app/icon/draw.ts` draws the icons; rerun it with `pnpm exec tsx app/icon/draw.ts` and rebuild `icon.icns` after changing it.
 ## Architecture
 
 ```

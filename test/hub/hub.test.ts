@@ -8,6 +8,7 @@ import { createFileTabStore } from '../../src/adapters/tabs/file';
 import { shellLine } from '../../src/adapters/terminal/iterm';
 import { closeChecks, closeTab, goToTab, listTabs, openTab, sessionContext } from '../../src/cli/hub';
 import type { Hub } from '../../src/cli/hub';
+import type { OpenStep } from '../../src/domains/workspace';
 import type { FlowProgress } from '../../src/ports/flow';
 import type { TerminalLaunch } from '../../src/ports/terminal';
 
@@ -101,6 +102,45 @@ describe('openTab', () => {
     expect(fs.readFileSync(path.join(stateDir, 'context', 'ABC-1.md'), 'utf8')).toContain(
       '- Approved criteria: /artifacts/ABC-1/criteria.approved.md',
     );
+  });
+
+  it('reports every step of a new tab, ending with the session it waits for', () => {
+    const { hub } = fakeHub('planned', true);
+    const steps: OpenStep[] = [];
+
+    openTab(hub, 'ABC-1', step => steps.push(step));
+
+    expect(steps.slice(0, 6).map(step => `${step.id}:${step.state}`)).toEqual([
+      'ticket:active',
+      'workspace:pending',
+      'context:pending',
+      'agent:pending',
+      'browser:pending',
+      'session:pending',
+    ]);
+    expect(steps.filter(step => step.state === 'done').map(step => step.label)).toEqual([
+      'ABC-1: Promo row',
+      'Workspace ABC-1',
+      'Tab context written',
+      'Agent: /start-build ABC-1',
+      'Ticket open in Browser',
+    ]);
+    expect(steps.at(-1)).toEqual({
+      id: 'session',
+      label: 'Handing the context to Agent',
+      state: 'active',
+      waitFor: path.join(stateDir, 'context', 'ABC-1.session'),
+    });
+  });
+
+  it('reports nothing when it only switches to an open tab', () => {
+    const { hub } = fakeHub('building', true);
+    openTab(hub, 'ABC-1');
+    const steps: OpenStep[] = [];
+
+    openTab(hub, 'ABC-1', step => steps.push(step));
+
+    expect(steps).toEqual([]);
   });
 
   it('starts planning, never a build, while the plan is not approved', () => {

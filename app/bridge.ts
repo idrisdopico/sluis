@@ -1,6 +1,12 @@
 import type { TabView } from '../src/domains/status';
+import type { OpenStep } from '../src/domains/workspace';
 
 export type CliResult = { ok: boolean; message: string };
+
+export type OpenProgress =
+  | { type: 'start'; ticket: string }
+  | { type: 'step'; step: OpenStep }
+  | { type: 'finish' };
 
 export type SluisBridge = {
   tabs: () => Promise<TabView[]>;
@@ -10,4 +16,5 @@ export type SluisBridge = {
   hide: () => void;
   onTabs: (listener: (tabs: TabView[]) => void) => void;
   onShown: (listener: () => void) => void;
+  onOpenProgress: (listener: (event: OpenProgress) => void) => void;
 };

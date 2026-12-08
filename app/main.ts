@@ -6,6 +6,7 @@ import { BrowserWindow, Menu, Tray, app, globalShortcut, ipcMain, nativeImage, s
 import type { TabView } from '../src/domains/status';
 
 import type { CliResult } from './bridge';
+import { openWithOverlay } from './overlay';
 
 const SHORTCUT = 'Control+Command+Space';
 const SHORTCUT_LABEL = '⌃⌘Space';
@@ -140,8 +141,13 @@ ipcMain.handle('tabs', () => readTabs());
 ipcMain.handle('open', async (_event, value: unknown): Promise<CliResult> => {
   const ticket = ticketArg(value);
   if (ticket === undefined) return { ok: false, message: 'Not a ticket key.' };
-  const result = await runCli(['open', ticket]);
+  const result = await openWithOverlay(
+    ticket,
+    { command: process.execPath, args: [cliScript(), 'open', ticket, '--progress'], env: cliEnv },
+    () => panel?.hide(),
+  );
   if (result.ok) panel?.hide();
+  else if (result.overlayShown) await showPanel();
   void refresh();
   return { ok: result.ok, message: result.message };
 });

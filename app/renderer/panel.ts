@@ -1,5 +1,7 @@
 import type { TabStatus, TabView } from '../../src/domains/status';
 
+import { ticketFromPaste } from '../../src/domains/workspace/ticket-key';
+
 import type { SluisBridge } from '../bridge';
 
 function bridge(): SluisBridge {
@@ -36,9 +38,11 @@ let tabs: TabView[] = [];
 let selected = 0;
 let confirm: Confirm | undefined;
 let opening = false;
+let prefix = '';
 
 function rows(): Row[] {
-  const text = query.value.trim();
+  // The pre-filled prefix alone is not a search yet.
+  const text = query.value.trim() === prefix ? '' : query.value.trim();
   const needle = text.toLowerCase();
   const matching = tabs
     .map((tab, index) => ({ kind: 'tab' as const, tab, position: index + 1 }))
@@ -193,8 +197,8 @@ function onKey(event: KeyboardEvent): void {
     if (confirm !== undefined) {
       confirm = undefined;
       render();
-    } else if (query.value !== '') {
-      query.value = '';
+    } else if (query.value !== '' && query.value !== prefix) {
+      query.value = prefix;
       render();
     } else {
       sluis.hide();
@@ -202,6 +206,14 @@ function onKey(event: KeyboardEvent): void {
   }
 }
 
+// A pasted link or key replaces the whole field, prefix included.
+query.addEventListener('paste', event => {
+  if (opening) return;
+  const pasted = event.clipboardData?.getData('text') ?? '';
+  event.preventDefault();
+  query.value = ticketFromPaste(pasted) ?? pasted.trim();
+  query.dispatchEvent(new Event('input'));
+});
 query.addEventListener('input', () => {
   selected = 0;
   confirm = undefined;
@@ -212,14 +224,16 @@ sluis.onTabs(next => {
   tabs = next;
   render();
 });
-sluis.onShown(() => {
+sluis.onShown(next => {
   if (opening) return;
-  query.value = '';
+  prefix = next;
+  query.value = prefix;
   selected = 0;
   confirm = undefined;
   say('');
   render();
   query.focus();
+  query.setSelectionRange(prefix.length, prefix.length);
 });
 
 void reload();

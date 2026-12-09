@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { viewTabs } from '../../src/domains/status';
 import { nextFlowStage, taskFrom } from '../../src/domains/task';
 import type { Task } from '../../src/domains/task';
-import { isTicketKey, planOpen } from '../../src/domains/workspace';
+import { isTicketKey, planOpen, ticketFromPaste } from '../../src/domains/workspace';
 
 function task(progress: Parameters<typeof taskFrom>[0]['progress'], extra = {}): Task {
   return taskFrom({ ticket: 'ABC-1', progress, planApproved: false, ...extra });
@@ -100,5 +100,21 @@ describe('isTicketKey', () => {
     expect(isTicketKey('abc-123')).toBe(false);
     expect(isTicketKey('ABC-')).toBe(false);
     expect(isTicketKey('rm -rf')).toBe(false);
+  });
+});
+
+describe('ticketFromPaste', () => {
+  it.each([
+    ['ABC-12', 'ABC-12'],
+    ['  abc-12\n', 'ABC-12'],
+    ['https://tracker.example/browse/ABC-12', 'ABC-12'],
+    ['https://tracker.example/secure/RapidBoard.jspa?rapidView=3&selectedIssue=ABC-12', 'ABC-12'],
+    ['ABC-12: Promo row', 'ABC-12'],
+  ])('finds the key in %s', (text, key) => {
+    expect(ticketFromPaste(text)).toBe(key);
+  });
+
+  it('finds nothing in text without a key', () => {
+    expect(ticketFromPaste('promo row')).toBeUndefined();
   });
 });

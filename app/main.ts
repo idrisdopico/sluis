@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import { BrowserWindow, Menu, Tray, app, globalShortcut, ipcMain, nativeImage, screen } from 'electron';
 
+import { loadHubConfig } from '../src/cli/config';
 import type { TabView } from '../src/domains/status';
 
 import type { CliResult } from './bridge';
@@ -54,6 +55,15 @@ function runCli(args: string[]): Promise<CliResult & { stdout: string }> {
   });
 }
 
+// Read on every show, so a changed config needs no restart.
+function ticketPrefix(): string {
+  try {
+    return loadHubConfig().ticketPrefix ?? '';
+  } catch {
+    return '';
+  }
+}
+
 async function readTabs(): Promise<TabView[]> {
   const result = await runCli(['tabs', '--json']);
   return result.ok ? (JSON.parse(result.stdout) as TabView[]) : [];
@@ -102,7 +112,7 @@ async function showPanel(reset = true): Promise<void> {
   const { x, y, width, height } = display.workArea;
   const [panelWidth = 680] = panel.getSize();
   panel.setPosition(Math.round(x + (width - panelWidth) / 2), Math.round(y + height * 0.18));
-  if (reset) panel.webContents.send('shown');
+  if (reset) panel.webContents.send('shown', ticketPrefix());
   panel.show();
   panel.focus();
   panel.webContents.send('tabs', await readTabs());

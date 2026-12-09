@@ -13,6 +13,7 @@ export type HubConfig = {
   agentCommand: string;
   browserApp: string;
   browserProfile?: string;
+  ticketPrefix?: string;
   stateDir: string;
 };
 
@@ -36,6 +37,7 @@ export function loadHubConfig(): HubConfig {
   const pluginDir = expand(text(flow.pluginDir));
   const mainCheckout = expand(text(flow.mainCheckout));
   const browserProfile = text(config.browserProfile);
+  const ticketPrefix = text(config.ticketPrefix);
 
   return {
     flow: {
@@ -49,6 +51,7 @@ export function loadHubConfig(): HubConfig {
     agentCommand: text(config.agentCommand) ?? 'claude --model opus',
     browserApp: text(config.browserApp) ?? 'Google Chrome',
     ...(browserProfile !== undefined ? { browserProfile } : {}),
+    ...(ticketPrefix !== undefined ? { ticketPrefix } : {}),
     stateDir: path.join(os.homedir(), '.sluis'),
   };
 }

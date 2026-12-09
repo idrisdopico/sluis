@@ -16,6 +16,6 @@ export type SluisBridge = {
   close: (ticket: string) => Promise<CliResult>;
   hide: () => void;
   onTabs: (listener: (tabs: TabView[]) => void) => void;
-  onShown: (listener: () => void) => void;
+  onShown: (listener: (prefix: string) => void) => void;
   onOpenProgress: (listener: (event: OpenProgress) => void) => void;
 };

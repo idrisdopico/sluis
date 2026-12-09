@@ -6,5 +6,6 @@ export type TerminalLaunch = {
 };
 
 export type Terminal = {
+  appName: string;
   openWindow: (launch: TerminalLaunch) => void;
 };

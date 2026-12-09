@@ -176,7 +176,7 @@ function watchFocus(): void {
 function announce(tab: TabView): void {
   if (!Notification.isSupported()) return;
   const notification = new Notification({ title: `${tab.task.ticket} needs you`, body: tab.detail, silent: false });
-  notification.on('click', () => execFile('aerospace', ['workspace', tab.workspace], { env: cliEnv }, () => undefined));
+  notification.on('click', () => void runCli(['open', tab.task.ticket]));
   notification.show();
 }
 

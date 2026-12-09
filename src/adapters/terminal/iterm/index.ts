@@ -26,6 +26,7 @@ export function shellLine({ dir, command, env }: TerminalLaunch): string {
 
 export function createIterm(): Terminal {
   return {
+    appName: 'iTerm2',
     openWindow: launch => {
       execFileSync('osascript', ['-e', SCRIPT, launch.title, shellLine(launch)], {
         stdio: ['ignore', 'ignore', 'pipe'],

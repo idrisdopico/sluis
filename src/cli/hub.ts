@@ -203,6 +203,17 @@ function readIfPresent(file: string): string | undefined {
 }
 
 // A tab whose windows were all closed by hand has nothing to switch to.
+// Focusing the workspace alone leaves the terminal app pointing at the last terminal you
+// used, on another tab: clicking it would take you there. So the tab's own terminal is
+// focused too, and becomes the one the terminal app brings forward.
+function switchToWorkspace(hub: Hub, workspace: string): void {
+  hub.windows.focusWorkspace(workspace);
+  const terminal = hub.windows
+    .windows()
+    .find(window => window.workspace === workspace && window.app === hub.terminal.appName);
+  if (terminal !== undefined) hub.windows.focusWindow(terminal.id);
+}
+
 function liveTab(hub: Hub, ticket: string): StoredTab | undefined {
   const tab = hub.tabs.list().find(stored => stored.ticket === ticket);
   if (tab === undefined || hub.windows.windowCount(tab.workspace) > 0) return tab;
@@ -220,7 +231,7 @@ export function openTab(
 
   const existing = liveTab(hub, ticket);
   if (existing !== undefined) {
-    hub.windows.focusWorkspace(existing.workspace);
+    switchToWorkspace(hub, existing.workspace);
     return `Switched to ${ticket}.`;
   }
   const unlock = lockOpen(hub, ticket);
@@ -385,7 +396,7 @@ export function listTabs(hub: Hub): TabView[] {
 export function goToTab(hub: Hub, position: number): string {
   const view = listTabs(hub)[position - 1];
   if (view === undefined) return `No tab at position ${position}.`;
-  hub.windows.focusWorkspace(view.workspace);
+  switchToWorkspace(hub, view.workspace);
   return `Switched to ${view.task.ticket}.`;
 }
 

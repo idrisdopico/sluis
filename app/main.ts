@@ -10,6 +10,7 @@ import type { TabView } from '../src/domains/status';
 
 import type { CliResult } from './bridge';
 import { watchOpens } from './overlay';
+import { moveToFocusedArgs } from './panel-workspace';
 import { smokeApp } from './smoke';
 import { TRAY_GUID } from './tray-options';
 import { needsYou, newlyNeedingYou, trayTitle } from './tray-title';
@@ -115,15 +116,34 @@ function createPanel(): BrowserWindow {
 }
 
 // `reset` clears the search; a failed open brings the panel back as it was, text and all.
+function focusedNow(): string | undefined {
+  try {
+    return execFileSync('aerospace', ['list-workspaces', '--focused'], { env: cliEnv, encoding: 'utf8', timeout: 2000 }).trim();
+  } catch {
+    return undefined;
+  }
+}
+
 async function showPanel(reset = true): Promise<void> {
   panel ??= createPanel();
+  const target = panel;
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   const { x, y, width, height } = display.workArea;
-  const [panelWidth = 680] = panel.getSize();
-  panel.setPosition(Math.round(x + (width - panelWidth) / 2), Math.round(y + height * 0.18));
-  if (reset) panel.webContents.send('shown', ticketPrefix());
-  panel.show();
-  panel.focus();
+  const [panelWidth = 680] = target.getSize();
+  const place = (): void => target.setPosition(Math.round(x + (width - panelWidth) / 2), Math.round(y + height * 0.18));
+  place();
+  if (reset) target.webContents.send('shown', ticketPrefix());
+  target.show();
+  const move = moveToFocusedArgs(target.getMediaSourceId(), focusedNow());
+  if (move !== undefined) {
+    try {
+      execFileSync('aerospace', move, { env: cliEnv, timeout: 2000, stdio: 'ignore' });
+      place();
+    } catch {
+      // Already on that workspace, or AeroSpace is not running: the panel is where it should be.
+    }
+  }
+  target.focus();
   panel.webContents.send('tabs', await readTabs());
 }
 

@@ -24,6 +24,7 @@ const USAGE = [
   'usage: sluis open <ticket>               open or switch to the ticket\'s tab',
   '       sluis go <1-9>                    switch to the tab at that place in the list',
   '       sluis tabs [--json | --alfred [query]]',
+  '       sluis window <window-id>          focus that window, on whichever workspace it is',
   '       sluis session-context              SessionStart hook: the tab context of $SLUIS_CONTEXT',
   '       sluis close <ticket> [--force]    close the tab and its windows; asks first when work is left',
   '       sluis close <ticket> --check      print what closing would warn about, as JSON',
@@ -123,6 +124,10 @@ function run(args: string[]): number {
     return 0;
   }
   if (command === 'session-context') return printSessionContext();
+  if (command === 'window' && first !== undefined && /^\d+$/.test(first)) {
+    createHub(loadHubConfig()).windows.focusWindow(first);
+    return 0;
+  }
   if (command === 'go' && first !== undefined && /^[1-9]$/.test(first)) {
     console.log(goToTab(createHub(loadHubConfig()), Number(first)));
     return 0;

@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 
-import type { WindowManager } from '../../../ports/windows';
+import type { AppWindow, WindowManager } from '../../../ports/windows';
 
 function aerospace(args: string[]): string {
   try {
@@ -22,11 +22,34 @@ function windowIds(workspace: string): string[] {
     .filter(line => line !== '');
 }
 
+const text = (value: unknown): string => (typeof value === 'string' || typeof value === 'number' ? String(value) : '');
+
+export function parseWindows(json: string): AppWindow[] {
+  const parsed: unknown = JSON.parse(json);
+  if (!Array.isArray(parsed)) return [];
+  return parsed.flatMap((entry: unknown) => {
+    if (typeof entry !== 'object' || entry === null) return [];
+    const row = entry as Record<string, unknown>;
+    const id = text(row['window-id']);
+    const workspace = text(row.workspace);
+    if (id === '' || workspace === '') return [];
+    return [{ id, workspace, app: text(row['app-name']), title: text(row['window-title']) }];
+  });
+}
+
 export function createAerospace(): WindowManager {
   return {
     focusWorkspace: name => {
       aerospace(['workspace', name]);
     },
+    focusWindow: id => {
+      aerospace(['focus', '--window-id', id]);
+    },
+    windows: () =>
+      parseWindows(
+        aerospace(['list-windows', '--all', '--json', '--format', '%{window-id} %{workspace} %{app-name} %{window-title}']),
+      ),
+    focusedWorkspace: () => aerospace(['list-workspaces', '--focused']).trim(),
     workspaces: () =>
       aerospace(['list-workspaces', '--all'])
         .split('\n')

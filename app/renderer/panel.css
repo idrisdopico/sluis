@@ -252,3 +252,48 @@ body {
   color: var(--secondary);
   text-align: center;
 }
+
+.apps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.app {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--track);
+  font-size: 11px;
+}
+
+.here {
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid currentColor;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.row.window {
+  grid-template-columns: 22px 72px 1fr auto;
+  padding: 4px 12px;
+  min-height: 30px;
+}
+
+.row.window::before {
+  content: '';
+}
+
+.window-app {
+  color: var(--secondary);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row.window.selected .window-app {
+  color: var(--on-accent);
+}

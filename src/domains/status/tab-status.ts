@@ -2,10 +2,14 @@ import type { Task } from '../task';
 
 export type TabStatus = 'waiting' | 'failed' | 'working' | 'done';
 
+export type TabWindow = { id: string; app: string; title: string };
+
 export type Tab = {
   task: Task;
   title: string;
   workspace: string;
+  windows: TabWindow[];
+  current: boolean;
 };
 
 export type TabView = Tab & {

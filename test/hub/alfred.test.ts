@@ -8,6 +8,8 @@ const view = (ticket: string, title: string): TabView => ({
   task: taskFrom({ ticket, progress: 'reviewing', planApproved: true, question: 'Review the draft PR' }),
   title,
   workspace: ticket,
+  windows: [],
+  current: false,
   status: 'waiting',
   detail: 'Review the draft PR',
 });

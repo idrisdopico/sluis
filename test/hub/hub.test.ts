@@ -20,6 +20,7 @@ import type { Hub } from '../../src/cli/hub';
 import type { OpenStep } from '../../src/domains/workspace';
 import type { FlowProgress } from '../../src/ports/flow';
 import type { TerminalLaunch } from '../../src/ports/terminal';
+import type { AppWindow } from '../../src/ports/windows';
 
 let stateDir: string;
 
@@ -40,6 +41,8 @@ function fakeHub(
     updatedAt = undefined as number | undefined,
     windowCount = 2,
     failTerminal = false,
+    windows = [] as AppWindow[],
+    focusedWorkspace = 'main',
   } = {},
 ) {
   const calls = {
@@ -48,6 +51,7 @@ function fakeHub(
     browsers: [] as string[],
     fetched: 0,
     closedWorkspaces: [] as string[],
+    focusedWindows: [] as string[],
   };
   const hub: Hub = {
     config: {
@@ -78,7 +82,10 @@ function fakeHub(
     },
     windows: {
       focusWorkspace: name => calls.focused.push(name),
+      focusWindow: id => calls.focusedWindows.push(id),
       workspaces: () => [],
+      windows: () => windows,
+      focusedWorkspace: () => focusedWorkspace,
       windowCount: () => windowCount,
       closeWorkspace: name => {
         calls.closedWorkspaces.push(name);
@@ -235,6 +242,31 @@ describe('openTab', () => {
     expect(listTabs(hub).map(v => [v.task.ticket, v.status, v.detail])).toEqual([
       ['ABC-1', 'working', 'Proving the criteria'],
     ]);
+  });
+
+  it('lists the windows on each tab\'s workspace, and none from other workspaces', () => {
+    const { hub } = fakeHub('reviewing', true, false, {
+      windows: [
+        { id: '11', workspace: 'ABC-1', app: 'iTerm2', title: 'ABC-1 flow build' },
+        { id: '12', workspace: 'main', app: 'Slack', title: 'Slack' },
+        { id: '13', workspace: 'ABC-1', app: 'Dia', title: 'ABC-1: Promo row' },
+      ],
+    });
+    openTab(hub, 'ABC-1');
+
+    expect(listTabs(hub)[0]?.windows).toEqual([
+      { id: '11', app: 'iTerm2', title: 'ABC-1 flow build' },
+      { id: '13', app: 'Dia', title: 'ABC-1: Promo row' },
+    ]);
+  });
+
+  it('marks the tab whose workspace is focused as the current one', () => {
+    const { hub } = fakeHub('reviewing', true, false, { focusedWorkspace: 'ABC-1' });
+    openTab(hub, 'ABC-1');
+    expect(listTabs(hub)[0]?.current).toBe(true);
+
+    hub.windows.focusedWorkspace = () => 'main';
+    expect(listTabs(hub)[0]?.current).toBe(false);
   });
 });
 

@@ -11,10 +11,12 @@ import type { TabView } from '../src/domains/status';
 import type { CliResult } from './bridge';
 import { watchOpens } from './overlay';
 import { smokeApp } from './smoke';
+import { needsYou, trayTitle } from './tray-title';
 
 const SHORTCUT = 'Control+Command+Space';
 const SHORTCUT_LABEL = '⌃⌘Space';
 const REFRESH_MS = 3000;
+const FOCUS_MS = 500;
 const TICKET = /^[A-Za-z][A-Za-z0-9]+-\d+$/;
 const FALLBACK_PATH = '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin';
 
@@ -125,15 +127,30 @@ function togglePanel(): void {
   else void showPanel();
 }
 
-function needsYou(tabs: readonly TabView[]): number {
-  return tabs.filter(tab => tab.status === 'waiting' || tab.status === 'failed').length;
+let lastTabs: TabView[] = [];
+let focused: string | undefined;
+
+function updateTray(): void {
+  const count = needsYou(lastTabs);
+  tray?.setTitle(trayTitle(lastTabs, focused));
+  tray?.setToolTip(count > 0 ? `Sluis: ${count} tab${count === 1 ? '' : 's'} need you` : 'Sluis');
+}
+
+// Asked of AeroSpace directly, twice a second: the full tab list is too slow to follow a switch.
+function watchFocus(): void {
+  execFile('aerospace', ['list-workspaces', '--focused'], { env: cliEnv, timeout: 2000 }, (error, stdout) => {
+    const next = error === null ? stdout.trim() : undefined;
+    if (next !== focused) {
+      focused = next;
+      updateTray();
+    }
+  });
 }
 
 async function refresh(): Promise<void> {
   const tabs = await readTabs();
-  const count = needsYou(tabs);
-  tray?.setTitle(count > 0 ? ` ${count}` : '');
-  tray?.setToolTip(count > 0 ? `Sluis: ${count} tab${count === 1 ? '' : 's'} need you` : 'Sluis');
+  lastTabs = tabs;
+  updateTray();
   if (panel?.isVisible() === true) panel.webContents.send('tabs', tabs);
 }
 
@@ -181,6 +198,12 @@ ipcMain.handle('close', async (_event, value: unknown): Promise<CliResult> => {
   return { ok: result.ok, message: result.message };
 });
 ipcMain.on('hide', () => panel?.hide());
+ipcMain.handle('focus-window', async (_event, value: unknown): Promise<CliResult> => {
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) return { ok: false, message: 'Not a window id.' };
+  const result = await runCli(['window', value]);
+  if (result.ok) panel?.hide();
+  return { ok: result.ok, message: result.message };
+});
 
 // The smoke test starts the app as it normally runs, next to an installed copy, and plays a
 // fake open into a scratch folder instead of the real one.
@@ -206,6 +229,7 @@ if (!smoke && !app.requestSingleInstanceLock()) {
     tray.on('right-click', () => tray?.popUpContextMenu(menu));
     overlays = watchOpens(progressDir, () => panel?.hide());
     setInterval(() => void refresh(), REFRESH_MS);
+    setInterval(watchFocus, FOCUS_MS);
     void refresh();
     void showPanel();
     if (smoke) void smokeApp({ watcher: overlays, dir: progressDir, panel: () => panel, afterFailedOpen });

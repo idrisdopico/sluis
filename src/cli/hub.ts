@@ -322,11 +322,17 @@ export function openTabWithProgress(hub: Hub, ticket: string): string {
 }
 
 export function listTabs(hub: Hub): TabView[] {
+  const windows = hub.windows.windows();
+  const focused = hub.windows.focusedWorkspace();
   return viewTabs(
     hub.tabs.list().map(tab => ({
       task: taskFrom(hub.flow.describeTask(tab.ticket)),
       title: tab.title,
       workspace: tab.workspace,
+      windows: windows
+        .filter(window => window.workspace === tab.workspace)
+        .map(({ id, app, title }) => ({ id, app, title })),
+      current: tab.workspace === focused,
     })),
   );
 }

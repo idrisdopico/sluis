@@ -1,4 +1,4 @@
-import type { TabStatus, TabView } from '../../src/domains/status';
+import type { TabStatus, TabView, TabWindow } from '../../src/domains/status';
 
 import { ticketFromPaste } from '../../src/domains/workspace/ticket-key';
 
@@ -15,7 +15,8 @@ const sluis = bridge();
 
 type Row =
   | { kind: 'tab'; tab: TabView; position: number }
-  | { kind: 'new'; ticket: string };
+  | { kind: 'new'; ticket: string }
+  | { kind: 'window'; window: TabWindow; ticket: string };
 
 type Confirm = { ticket: string; warnings: string[] };
 
@@ -39,6 +40,7 @@ let selected = 0;
 let confirm: Confirm | undefined;
 let opening = false;
 let prefix = '';
+let expanded: string | undefined;
 
 function rows(): Row[] {
   // The pre-filled prefix alone is not a search yet.
@@ -52,9 +54,14 @@ function rows(): Row[] {
         row.tab.task.ticket.toLowerCase().includes(needle) ||
         row.tab.title.toLowerCase().includes(needle),
     );
+  const withWindows = matching.flatMap((row): Row[] =>
+    row.tab.task.ticket === expanded
+      ? [row, ...row.tab.windows.map(window => ({ kind: 'window' as const, window, ticket: row.tab.task.ticket }))]
+      : [row],
+  );
   const key = text.toUpperCase();
   const known = tabs.some(tab => tab.task.ticket === key);
-  return TICKET.test(key) && !known ? [{ kind: 'new', ticket: key }, ...matching] : matching;
+  return TICKET.test(key) && !known ? [{ kind: 'new', ticket: key }, ...withWindows] : withWindows;
 }
 
 function element<K extends keyof HTMLElementTagNameMap>(
@@ -75,7 +82,25 @@ function stageBar(index: number): HTMLElement {
   return bar;
 }
 
+function appChips(windows: readonly TabWindow[]): HTMLElement {
+  const counts = new Map<string, number>();
+  for (const window of windows) counts.set(window.app, (counts.get(window.app) ?? 0) + 1);
+  const chips = element('div', 'apps');
+  for (const [app, count] of counts) chips.append(element('span', 'app', count > 1 ? `${app} ×${count}` : app));
+  return chips;
+}
+
+function windowNode(row: Extract<Row, { kind: 'window' }>, isSelected: boolean): HTMLLIElement {
+  const item = element('li', isSelected ? 'row window selected' : 'row window');
+  item.setAttribute('role', 'option');
+  item.setAttribute('aria-selected', String(isSelected));
+  item.append(element('span', 'window-app', row.window.app), element('span', 'title', row.window.title || row.window.app));
+  if (isSelected) item.append(element('span', 'hint', '⏎ Focus'));
+  return item;
+}
+
 function rowNode(row: Row, isSelected: boolean): HTMLLIElement {
+  if (row.kind === 'window') return windowNode(row, isSelected);
   const item = element('li', isSelected ? 'row selected' : 'row');
   item.setAttribute('role', 'option');
   item.setAttribute('aria-selected', String(isSelected));
@@ -92,7 +117,9 @@ function rowNode(row: Row, isSelected: boolean): HTMLLIElement {
     const { tab } = row;
     item.dataset.status = tab.status;
     line.append(element('span', 'key', tab.task.ticket), element('span', 'title', tab.title));
+    if (tab.current) line.append(element('span', 'here', 'You are here'));
     main.append(line, element('div', 'detail', `${LABEL[tab.status]} · ${tab.detail}`));
+    if (tab.windows.length > 0) main.append(appChips(tab.windows));
     side.append(stageBar(tab.task.stageIndex));
     if (row.position <= 9) side.append(element('span', 'hint', `⌥${row.position}`));
   }
@@ -123,7 +150,7 @@ function render(): void {
   hints.replaceChildren(
     ...(confirm !== undefined
       ? [hint(`⏎ Close ${confirm.ticket}`), hint('esc Keep it open')]
-      : [hint('⏎ Open'), hint('⌘⌫ Close tab'), hint('↑↓ Select'), hint('⌥0 Main'), hint('esc Hide')]),
+      : [hint('⏎ Open'), hint(expanded !== undefined ? '← Hide windows' : '→ Windows'), hint('⌘⌫ Close tab'), hint('↑↓ Select'), hint('⌥0 Main'), hint('esc Hide')]),
   );
 }
 
@@ -144,9 +171,32 @@ function setOpening(value: boolean): void {
   query.readOnly = value;
 }
 
+async function focusWindow(id: string): Promise<void> {
+  const result = await sluis.focusWindow(id);
+  if (!result.ok) say(result.message, true);
+}
+
+function showWindows(show: boolean): boolean {
+  const all = rows();
+  const row = all[selected];
+  if (row === undefined || row.kind === 'new') return false;
+  const ticket = row.kind === 'tab' ? row.tab.task.ticket : row.ticket;
+  if (!show && expanded === undefined) return false;
+  if (show && (row.kind === 'window' || expanded === ticket)) return false;
+  expanded = show ? ticket : undefined;
+  confirm = undefined;
+  selected = rows().findIndex(candidate => candidate.kind === 'tab' && candidate.tab.task.ticket === ticket);
+  render();
+  return true;
+}
+
 async function openSelected(): Promise<void> {
   const row = rows()[selected];
   if (row === undefined || opening) return;
+  if (row.kind === 'window') {
+    await focusWindow(row.window.id);
+    return;
+  }
   const ticket = row.kind === 'new' ? row.ticket : row.tab.task.ticket;
   setOpening(true);
   say(row.kind === 'new' ? `Looking up ${ticket} in the tracker…` : `Opening ${ticket}…`);
@@ -185,6 +235,10 @@ function onKey(event: KeyboardEvent): void {
     render();
   } else if (opening) {
     event.preventDefault();
+  } else if (event.key === 'ArrowRight' && query.selectionStart === query.value.length && showWindows(true)) {
+    event.preventDefault();
+  } else if (event.key === 'ArrowLeft' && showWindows(false)) {
+    event.preventDefault();
   } else if (event.key === 'Enter') {
     event.preventDefault();
     if (confirm !== undefined) void close(confirm.ticket);
@@ -217,6 +271,7 @@ query.addEventListener('paste', event => {
 query.addEventListener('input', () => {
   selected = 0;
   confirm = undefined;
+  expanded = undefined;
   render();
 });
 document.addEventListener('keydown', onKey);
@@ -228,8 +283,9 @@ sluis.onShown(next => {
   if (opening) return;
   prefix = next;
   query.value = prefix;
-  selected = 0;
   confirm = undefined;
+  expanded = undefined;
+  selected = 0;
   say('');
   render();
   query.focus();

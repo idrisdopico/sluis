@@ -31,6 +31,8 @@ describe('viewTabs', () => {
     task: { ...task('building', { planApproved: true }), ticket, ...extra },
     title: ticket,
     workspace: ticket,
+    windows: [],
+    current: false,
   });
 
   it('puts tabs waiting for the developer first, then failed, working and done', () => {

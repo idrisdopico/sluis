@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createPluginFlow, ticketFetchError } from '../src/adapters/flow/plugin';
+import { createPluginFlow, pickWorktree, ticketFetchError } from '../src/adapters/flow/plugin';
 
 describe('createPluginFlow', () => {
   const flow = createPluginFlow({
@@ -55,5 +55,29 @@ describe('ticketFetchError', () => {
       'Could not load ABC-9 from the tracker: timed out',
     );
     expect(ticketFetchError('ABC-9', 'Traceback ...').message).toBe('Could not load ABC-9 from the tracker.');
+  });
+});
+
+describe('pickWorktree', () => {
+  const listing = [
+    'worktree /repo',
+    'branch refs/heads/main',
+    '',
+    'worktree /repo/wt/abc-12',
+    'branch refs/heads/feat/ABC-12-other',
+    '',
+    'worktree /repo/wt/abc-1',
+    'branch refs/heads/fix/ABC-1-promo',
+    '',
+  ].join('\n');
+
+  it('matches the ticket key as a whole, not as the start of a longer key', () => {
+    expect(pickWorktree(listing, 'ABC-1')).toBe('/repo/wt/abc-1');
+    expect(pickWorktree(listing, 'ABC-12')).toBe('/repo/wt/abc-12');
+  });
+
+  it('finds nothing for a ticket without a branch', () => {
+    expect(pickWorktree(listing, 'ABC-123')).toBeUndefined();
+    expect(pickWorktree(listing, 'BC-1')).toBeUndefined();
   });
 });

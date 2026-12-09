@@ -19,7 +19,9 @@ export function createFileTabStore(file: string): TabStore {
   };
   const write = (tabs: StoredTab[]) => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, `${JSON.stringify(tabs, null, 2)}\n`);
+    const temp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(temp, `${JSON.stringify(tabs, null, 2)}\n`);
+    fs.renameSync(temp, file);
   };
 
   return {

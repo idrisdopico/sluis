@@ -77,6 +77,10 @@ describe('taskStateFrom', () => {
 });
 
 describe('parseSteps', () => {
+  it('reads a half-written file as no progress yet', () => {
+    expect(parseSteps('{"steps":{"plan":{"sta')).toEqual({});
+  });
+
   it('reads the steps of a progress record and ignores anything else', () => {
     expect(parseSteps('{"steps":{"plan":{"status":"done"}}}')).toEqual({ plan: { status: 'done' } });
     expect(parseSteps('[]')).toEqual({});

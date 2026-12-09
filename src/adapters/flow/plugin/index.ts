@@ -49,19 +49,23 @@ function required(value: string | undefined, name: string): string {
   return value;
 }
 
-function worktreeFor(mainCheckout: string, ticket: string): string | undefined {
-  const listing = execFileSync('git', ['-C', mainCheckout, 'worktree', 'list', '--porcelain'], {
-    encoding: 'utf8',
-  });
-  const key = ticket.toLowerCase();
+export function pickWorktree(listing: string, ticket: string): string | undefined {
+  const key = new RegExp(`(^|[^a-z0-9])${ticket.toLowerCase()}($|[^0-9])`);
   let dir: string | undefined;
   for (const line of listing.split('\n')) {
     if (line.startsWith('worktree ')) dir = line.slice('worktree '.length);
-    if (line.startsWith('branch ') && line.toLowerCase().includes(key) && dir !== undefined) {
+    if (line.startsWith('branch ') && key.test(line.slice('branch '.length).toLowerCase()) && dir !== undefined) {
       return dir;
     }
   }
   return undefined;
+}
+
+function worktreeFor(mainCheckout: string, ticket: string): string | undefined {
+  const listing = execFileSync('git', ['-C', mainCheckout, 'worktree', 'list', '--porcelain'], {
+    encoding: 'utf8',
+  });
+  return pickWorktree(listing, ticket);
 }
 
 export function createPluginFlow({

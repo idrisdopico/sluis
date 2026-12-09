@@ -9,22 +9,18 @@ export type Workspace = {
 
 export type OpenRequest = {
   task: Task;
-  existingWorkspace?: string;
   dir: string;
   ticketUrl: string;
   closed: boolean;
 };
 
-export type OpenPlan =
-  | { kind: 'switch'; workspace: string }
-  | {
-      kind: 'create';
-      workspace: string;
-      dir: string;
-      agentStage?: FlowStage;
-      askToReopen?: true;
-      browserUrl?: string;
-    };
+export type OpenPlan = {
+  workspace: string;
+  dir: string;
+  agentStage?: FlowStage;
+  askToReopen?: true;
+  browserUrl?: string;
+};
 
 export const MAIN_WORKSPACE = 'main';
 
@@ -38,13 +34,10 @@ export function workspaceName(ticket: string): string {
   return ticket;
 }
 
-export function planOpen({ task, existingWorkspace, dir, ticketUrl, closed }: OpenRequest): OpenPlan {
-  if (existingWorkspace !== undefined) return { kind: 'switch', workspace: existingWorkspace };
-
+export function planOpen({ task, dir, ticketUrl, closed }: OpenRequest): OpenPlan {
   const askToReopen = closed || task.finished;
   const agentStage = askToReopen ? undefined : nextFlowStage(task);
   return {
-    kind: 'create',
     workspace: workspaceName(task.ticket),
     dir,
     ...(askToReopen ? { askToReopen: true as const } : {}),

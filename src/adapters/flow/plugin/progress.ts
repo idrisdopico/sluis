@@ -38,7 +38,13 @@ export function readPlanApproval(planText: string | undefined): boolean {
 
 export function parseSteps(progressText: string | undefined): Steps {
   if (progressText === undefined) return {};
-  const parsed: unknown = JSON.parse(progressText);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(progressText);
+  } catch {
+    // The flow may be halfway through writing the file; read it as no progress yet.
+    return {};
+  }
   if (typeof parsed !== 'object' || parsed === null) return {};
   const steps = (parsed as { steps?: unknown }).steps;
   return typeof steps === 'object' && steps !== null ? (steps as Steps) : {};

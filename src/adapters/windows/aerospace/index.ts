@@ -15,6 +15,13 @@ function aerospace(args: string[]): string {
   }
 }
 
+function windowIds(workspace: string): string[] {
+  return aerospace(['list-windows', '--workspace', workspace, '--format', '%{window-id}'])
+    .split('\n')
+    .map(line => line.trim())
+    .filter(line => line !== '');
+}
+
 export function createAerospace(): WindowManager {
   return {
     focusWorkspace: name => {
@@ -25,11 +32,9 @@ export function createAerospace(): WindowManager {
         .split('\n')
         .map(line => line.trim())
         .filter(line => line !== ''),
+    windowCount: name => windowIds(name).length,
     closeWorkspace: name => {
-      const ids = aerospace(['list-windows', '--workspace', name, '--format', '%{window-id}'])
-        .split('\n')
-        .map(line => line.trim())
-        .filter(line => line !== '');
+      const ids = windowIds(name);
       for (const id of ids) aerospace(['close', '--window-id', id]);
       return ids.length;
     },

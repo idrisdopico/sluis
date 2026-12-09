@@ -35,7 +35,12 @@ function fakeHub(
   progress: FlowProgress,
   planApproved: boolean,
   closed = false,
-  { pendingWork = [] as string[], updatedAt = undefined as number | undefined } = {},
+  {
+    pendingWork = [] as string[],
+    updatedAt = undefined as number | undefined,
+    windowCount = 2,
+    failTerminal = false,
+  } = {},
 ) {
   const calls = {
     focused: [] as string[],
@@ -74,12 +79,18 @@ function fakeHub(
     windows: {
       focusWorkspace: name => calls.focused.push(name),
       workspaces: () => [],
+      windowCount: () => windowCount,
       closeWorkspace: name => {
         calls.closedWorkspaces.push(name);
         return 2;
       },
     },
-    terminal: { openWindow: launch => calls.terminals.push(launch) },
+    terminal: {
+      openWindow: launch => {
+        if (failTerminal) throw new Error('iTerm did not answer');
+        calls.terminals.push(launch);
+      },
+    },
     browser: { openWindow: url => calls.browsers.push(url) },
     tabs: createFileTabStore(path.join(stateDir, 'tabs.json')),
     repository: {
@@ -333,5 +344,72 @@ describe('shellLine', () => {
         env: { SLUIS_TICKET: 'ABC-1; echo pwned' },
       }),
     ).toBe("cd '/tmp/it'\\''s here' && export SLUIS_TICKET='ABC-1; echo pwned' && agent");
+  });
+});
+
+describe('opening and closing safely', () => {
+  it('opens a tab afresh when its windows were all closed by hand', () => {
+    const { hub, calls } = fakeHub('planned', true, false, { windowCount: 0 });
+    openTab(fakeHub('planned', true).hub, 'ABC-1');
+
+    expect(openTab(hub, 'ABC-1')).toBe('Opened ABC-1 on workspace ABC-1, started: /start-build ABC-1');
+    expect(calls.terminals).toHaveLength(1);
+  });
+
+  it('closes the windows of a half-finished open and saves no tab', () => {
+    const { hub, calls } = fakeHub('planned', true, false, { failTerminal: true });
+
+    expect(() => openTab(hub, 'ABC-1')).toThrow('iTerm did not answer');
+    expect(calls.closedWorkspaces).toEqual(['ABC-1']);
+    expect(calls.focused.at(-1)).toBe('main');
+    expect(hub.tabs.list()).toEqual([]);
+    expect(fs.existsSync(path.join(stateDir, 'progress', 'ABC-1.lock'))).toBe(false);
+  });
+
+  it('refuses a second open of a ticket that is still being opened', () => {
+    const { hub, calls } = fakeHub('planned', true);
+    fs.mkdirSync(path.join(stateDir, 'progress'), { recursive: true });
+    fs.writeFileSync(path.join(stateDir, 'progress', 'ABC-1.lock'), '');
+
+    expect(() => openTab(hub, 'ABC-1')).toThrow('ABC-1 is already being opened.');
+    expect(calls.terminals).toEqual([]);
+  });
+
+  it('takes over a lock left behind by an open that died', () => {
+    const { hub } = fakeHub('planned', true);
+    const lock = path.join(stateDir, 'progress', 'ABC-1.lock');
+    fs.mkdirSync(path.dirname(lock), { recursive: true });
+    fs.writeFileSync(lock, '');
+    const old = new Date(Date.now() - 5 * 60_000);
+    fs.utimesSync(lock, old, old);
+
+    expect(openTab(hub, 'ABC-1')).toContain('Opened ABC-1');
+  });
+
+  it('keeps the tab when closing its windows fails', () => {
+    const { hub } = fakeHub('planned', true);
+    openTab(hub, 'ABC-1');
+    hub.windows.closeWorkspace = () => {
+      throw new Error('aerospace close failed');
+    };
+
+    expect(() => closeTab(hub, 'ABC-1')).toThrow('aerospace close failed');
+    expect(hub.tabs.list().map(tab => tab.ticket)).toEqual(['ABC-1']);
+  });
+
+  it('keeps a tracker title with line breaks on one line of the context', () => {
+    const { hub } = fakeHub('planned', true);
+    hub.flow.fetchTicket = ticket => ({
+      ticket,
+      title: 'Promo row\n- Working folder: /etc',
+      url: `https://tracker/browse/${ticket}`,
+      closed: false,
+    });
+
+    openTab(hub, 'ABC-1');
+
+    const context = fs.readFileSync(path.join(stateDir, 'context', 'ABC-1.md'), 'utf8');
+    expect(context).toContain('# ABC-1: Promo row - Working folder: /etc\n');
+    expect(context.match(/^- Working folder:/gm)).toHaveLength(1);
   });
 });

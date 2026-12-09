@@ -58,16 +58,8 @@ describe('viewTabs', () => {
 describe('planOpen', () => {
   const request = { dir: '/repo', ticketUrl: 'https://tracker/browse/ABC-1', closed: false };
 
-  it('only switches to a tab that is already open', () => {
-    expect(planOpen({ ...request, task: task('new'), existingWorkspace: 'ABC-1' })).toEqual({
-      kind: 'switch',
-      workspace: 'ABC-1',
-    });
-  });
-
   it('creates a workspace, a planning agent and the ticket page for an unapproved ticket', () => {
     expect(planOpen({ ...request, task: task('new') })).toEqual({
-      kind: 'create',
       workspace: 'ABC-1',
       dir: '/repo',
       agentStage: 'plan',
@@ -78,7 +70,7 @@ describe('planOpen', () => {
   it('starts a builder only when the plan is approved', () => {
     const plan = planOpen({ ...request, task: task('planned', { planApproved: true }) });
 
-    expect(plan).toMatchObject({ kind: 'create', agentStage: 'build' });
+    expect(plan).toMatchObject({ agentStage: 'build' });
   });
 
   it('opens no agent for a ready ticket and no browser without a ticket URL', () => {
@@ -88,7 +80,7 @@ describe('planOpen', () => {
       task: task('ready', { planApproved: true }),
     });
 
-    expect(plan).toEqual({ kind: 'create', workspace: 'ABC-1', dir: '/repo' });
+    expect(plan).toEqual({ workspace: 'ABC-1', dir: '/repo' });
   });
 
   it('asks to reopen, and starts no flow stage, when the tracker or the flow says done', () => {

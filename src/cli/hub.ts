@@ -12,7 +12,7 @@ import { closeWarnings, statusOf, viewTabs } from '../domains/status';
 import type { TabView } from '../domains/status';
 import { taskFrom } from '../domains/task';
 import { MAIN_WORKSPACE, OPEN_STEPS, isTicketKey, planOpen } from '../domains/workspace';
-import type { OpenStep, OpenStepId } from '../domains/workspace';
+import type { OpenPlan, OpenStep, OpenStepId } from '../domains/workspace';
 import type { Browser } from '../ports/browser';
 import type { FlowProvider } from '../ports/flow';
 import type { Repository } from '../ports/repository';
@@ -54,6 +54,11 @@ export function createHub(config: HubConfig): Hub {
   };
 }
 
+// Tracker text goes into a file the agent reads; a line break in it could pose as a line of ours.
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
 function writeContext(hub: Hub, tab: StoredTab): string {
   const file = path.join(hub.config.stateDir, 'context', `${tab.ticket}.md`);
   const artifactDir = hub.flow.artifactDir(tab.ticket);
@@ -61,9 +66,9 @@ function writeContext(hub: Hub, tab: StoredTab): string {
   fs.writeFileSync(
     file,
     [
-      `# ${tab.ticket}: ${tab.title}`,
+      `# ${tab.ticket}: ${oneLine(tab.title)}`,
       '',
-      `- Ticket: ${tab.url}`,
+      `- Ticket: ${oneLine(tab.url)}`,
       `- Working folder: ${tab.dir}`,
       `- Flow files: ${artifactDir}`,
       `- Plan: ${path.join(artifactDir, 'plan.md')}`,
@@ -114,12 +119,49 @@ function agentName(hub: Hub): string {
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
+const LOCK_STALE_MS = 2 * 60_000;
+
+// A second open of the same ticket while the first is still busy would start a second agent.
+function lockOpen(hub: Hub, ticket: string): () => void {
+  const file = path.join(hub.config.stateDir, 'progress', `${ticket}.lock`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  try {
+    fs.closeSync(fs.openSync(file, 'wx'));
+  } catch {
+    if (Date.now() - fs.statSync(file).mtimeMs < LOCK_STALE_MS) {
+      throw new Error(`${ticket} is already being opened.`);
+    }
+    fs.writeFileSync(file, '');
+  }
+  return () => fs.rmSync(file, { force: true });
+}
+
+// A tab whose windows were all closed by hand has nothing to switch to.
+function liveTab(hub: Hub, ticket: string): StoredTab | undefined {
+  const tab = hub.tabs.list().find(stored => stored.ticket === ticket);
+  if (tab === undefined || hub.windows.windowCount(tab.workspace) > 0) return tab;
+  hub.tabs.remove(ticket);
+  return undefined;
+}
+
 export function openTab(hub: Hub, ticket: string, report: (step: OpenStep) => void = () => undefined): string {
   if (!isTicketKey(ticket)) throw new Error(`'${ticket}' is not a ticket key.`);
 
-  const existing = hub.tabs.list().find(tab => tab.ticket === ticket);
-  if (existing === undefined) {
-    const labels: Record<OpenStepId, string> = {
+  const existing = liveTab(hub, ticket);
+  if (existing !== undefined) {
+    hub.windows.focusWorkspace(existing.workspace);
+    return `Switched to ${ticket}.`;
+  }
+  const unlock = lockOpen(hub, ticket);
+  try {
+    return openNewTab(hub, ticket, report);
+  } finally {
+    unlock();
+  }
+}
+
+function openNewTab(hub: Hub, ticket: string, report: (step: OpenStep) => void): string {
+  const labels: Record<OpenStepId, string> = {
       ticket: `Looking up ${ticket} in the tracker`,
       workspace: `Creating workspace ${ticket}`,
       context: 'Writing the tab context',
@@ -127,33 +169,40 @@ export function openTab(hub: Hub, ticket: string, report: (step: OpenStep) => vo
       browser: `Opening the ticket in ${hub.config.browserApp}`,
       session: `Handing the context to ${agentName(hub)}`,
     };
-    for (const id of OPEN_STEPS) report({ id, label: labels[id], state: id === 'ticket' ? 'active' : 'pending' });
-  }
+  for (const id of OPEN_STEPS) report({ id, label: labels[id], state: id === 'ticket' ? 'active' : 'pending' });
 
   const task = taskFrom(hub.flow.describeTask(ticket));
-  const info = existing ?? { ...hub.flow.fetchTicket(ticket), dir: hub.flow.workDir(ticket) };
-  const plan = planOpen({
-    task,
-    ...(existing !== undefined ? { existingWorkspace: existing.workspace } : {}),
-    dir: info.dir,
-    ticketUrl: info.url,
-    closed: 'closed' in info && info.closed,
-  });
-
-  if (plan.kind === 'switch') {
-    hub.windows.focusWorkspace(plan.workspace);
-    return `Switched to ${ticket}.`;
-  }
+  const info = { ...hub.flow.fetchTicket(ticket), dir: hub.flow.workDir(ticket) };
+  const plan = planOpen({ task, dir: info.dir, ticketUrl: info.url, closed: info.closed });
   report({ id: 'ticket', label: `${ticket}: ${info.title}`, state: 'done' });
 
   report({ id: 'workspace', label: `Creating workspace ${plan.workspace}`, state: 'active' });
   hub.windows.focusWorkspace(plan.workspace);
   report({ id: 'workspace', label: `Workspace ${plan.workspace}`, state: 'done' });
 
+  try {
+    return startTab(hub, { ticket, title: info.title, url: info.url, plan }, report);
+  } catch (error) {
+    // Leave no windows behind without a tab: a retry would start a second agent next to them.
+    hub.windows.closeWorkspace(plan.workspace);
+    hub.windows.focusWorkspace(MAIN_WORKSPACE);
+    throw error;
+  }
+}
+
+type NewTab = {
+  ticket: string;
+  title: string;
+  url: string;
+  plan: OpenPlan;
+};
+
+function startTab(hub: Hub, { ticket, title, url, plan }: NewTab, report: (step: OpenStep) => void): string {
+
   const tab: StoredTab = {
     ticket,
-    title: info.title,
-    url: info.url,
+    title,
+    url,
     workspace: plan.workspace,
     dir: plan.dir,
     openedAt: new Date().toISOString(),
@@ -176,7 +225,7 @@ export function openTab(hub: Hub, ticket: string, report: (step: OpenStep) => vo
   report({ id: 'agent', label: agentLabel, state: 'active' });
   hub.terminal.openWindow({
     dir: plan.dir,
-    title: `${ticket} ${info.title}`,
+    title: `${ticket} ${oneLine(title)}`,
     command: prompt !== undefined ? `${hub.config.agentCommand} ${shellQuote(prompt)}` : 'clear',
     env: { SLUIS_TICKET: ticket, SLUIS_CONTEXT: contextFile },
   });
@@ -259,8 +308,8 @@ export function closeChecks(hub: Hub, ticket: string, now = Date.now()): string[
 export function closeTab(hub: Hub, ticket: string): string {
   const tab = hub.tabs.list().find(stored => stored.ticket === ticket);
   if (tab === undefined) throw new Error(`${ticket} has no tab.`);
-  hub.tabs.remove(ticket);
-  const closed = hub.windows.closeWorkspace(tab.workspace);
   hub.windows.focusWorkspace(MAIN_WORKSPACE);
+  const closed = hub.windows.closeWorkspace(tab.workspace);
+  hub.tabs.remove(ticket);
   return `Closed ${ticket}: ${closed} window${closed === 1 ? '' : 's'}, back on ${MAIN_WORKSPACE}. Its worktree and branch are left as they are.`;
 }

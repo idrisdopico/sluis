@@ -1,4 +1,5 @@
 import { execFile, execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -9,6 +10,7 @@ import type { TabView } from '../src/domains/status';
 
 import type { CliResult } from './bridge';
 import { watchOpens } from './overlay';
+import { smokeOverlay } from './smoke';
 
 const SHORTCUT = 'Control+Command+Space';
 const SHORTCUT_LABEL = '⌃⌘Space';
@@ -179,7 +181,14 @@ ipcMain.handle('close', async (_event, value: unknown): Promise<CliResult> => {
 });
 ipcMain.on('hide', () => panel?.hide());
 
-if (!app.requestSingleInstanceLock()) {
+// The smoke test starts the app as it normally runs, next to an installed copy, and plays a
+// fake open into a scratch folder instead of the real one.
+const smoke = process.env.SLUIS_SMOKE === 'overlay';
+const progressDir = smoke
+  ? fs.mkdtempSync(path.join(os.tmpdir(), 'sluis-smoke-'))
+  : path.join(os.homedir(), '.sluis', 'progress');
+
+if (!smoke && !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.dock?.hide();
@@ -194,9 +203,10 @@ if (!app.requestSingleInstanceLock()) {
     const menu = trayMenu(shortcutOk);
     tray.on('click', togglePanel);
     tray.on('right-click', () => tray?.popUpContextMenu(menu));
-    overlays = watchOpens(path.join(os.homedir(), '.sluis', 'progress'), () => panel?.hide());
+    overlays = watchOpens(progressDir, () => panel?.hide());
     setInterval(() => void refresh(), REFRESH_MS);
     void refresh();
     void showPanel();
+    if (smoke) void smokeOverlay(overlays, progressDir);
   });
 }

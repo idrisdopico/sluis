@@ -6,6 +6,7 @@ import { BrowserWindow, screen } from 'electron';
 import type { OpenStep } from '../src/domains/workspace';
 
 import type { OpenProgress } from './bridge';
+import { overlayWindowOptions } from './overlay-window';
 
 const SESSION_TIMEOUT_MS = 45000;
 const SESSION_POLL_MS = 250;
@@ -28,27 +29,7 @@ type Run = {
 
 function createOverlay(): BrowserWindow {
   const { bounds } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-  const window = new BrowserWindow({
-    ...bounds,
-    show: false,
-    frame: false,
-    type: 'panel',
-    focusable: false,
-    alwaysOnTop: true,
-    skipTaskbar: true,
-    hasShadow: false,
-    resizable: false,
-    movable: false,
-    enableLargerThanScreen: true,
-    vibrancy: 'fullscreen-ui',
-    visualEffectState: 'active',
-    backgroundColor: '#00000000',
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'),
-      contextIsolation: true,
-      sandbox: true,
-    },
-  });
+  const window = new BrowserWindow(overlayWindowOptions(bounds, path.join(__dirname, 'preload.cjs')));
   // Above the windows that open behind it, and never taking their focus or clicks.
   window.setAlwaysOnTop(true, 'screen-saver');
   window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
@@ -89,7 +70,12 @@ function runId(events: readonly Event[]): string | undefined {
 }
 
 // Shows the loading screen for every `sluis open` that writes a progress file, whoever ran it.
-export function watchOpens(dir: string, onShown: () => void): { dismiss: (ticket: string) => void } {
+export type OpenWatcher = {
+  dismiss: (ticket: string) => void;
+  overlay: (ticket: string) => BrowserWindow | undefined;
+};
+
+export function watchOpens(dir: string, onShown: () => void): OpenWatcher {
   fs.mkdirSync(dir, { recursive: true });
   const runs = new Map<string, Run>();
 
@@ -183,6 +169,7 @@ export function watchOpens(dir: string, onShown: () => void): { dismiss: (ticket
   });
 
   return {
+    overlay: ticket => runs.get(ticket)?.overlay,
     dismiss: ticket => {
       const run = runs.get(ticket);
       if (run !== undefined) close(ticket, run, 0);

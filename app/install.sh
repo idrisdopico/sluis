@@ -4,6 +4,8 @@ set -e
 cd "$(dirname "$0")/.."
 
 pnpm build
+# The real overlay page has to show the steps; a broken one never reaches /Applications.
+SLUIS_SMOKE=overlay pnpm exec electron .
 pnpm exec electron-packager . Sluis \
   --platform=darwin \
   --out=dist/package \

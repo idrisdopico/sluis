@@ -13,6 +13,7 @@ function context(approvals: Approval[] = [], branch = 'feat/ABC-1-thing'): GateC
   return {
     protectedPaths: [path.join(HOME, '.sluis'), path.join(HOME, '.claude', 'settings.json'), '/sluis/dist'],
     baseBranches: ['main'],
+    withoutApproval: [],
     directPushRepos: [],
     topLevel: dir => dir,
     currentBranch: () => branch,

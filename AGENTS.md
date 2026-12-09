@@ -66,10 +66,12 @@ Six rules, all enforced by ESLint. The allowed directions are in `architecture.j
 
 - Never allowed: a push to a base branch (`main`, `master`, `develop`), forced or not, except a plain push in a repository listed in `~/.sluis/gate.json` (`directPushRepos`, protected; this repo is one, so here you commit and push to `main`); rewriting or deleting a base branch stays blocked there too. Also never: merging a pull request, skipping git hooks (`--no-verify`, `git commit -n`, changing `core.hooksPath`), running `sluis approve`.
 - Needs `sluis approve ready <ticket>`: marking a pull request ready, or opening one that is not a draft.
-- Needs `sluis approve handoff <ticket>`: moving a ticket to its review state.
+- Needs `sluis approve handoff <ticket>`: moving a ticket to its review state. Switched off on this machine: `~/.sluis/gate.json` lists `handoff` under `withoutApproval`.
 - Needs `sluis approve forcePush <ticket>`: a force push (`--force`, `--force-with-lease`, `-f`, a `+` refspec) to a branch that is not a base branch. One push, valid for 15 minutes. The ticket comes from the target branch's name.
 - Needs `sluis approve protectedEdit sluis`: changing the gate code, its tests, the lint setup, `dist/`, `src/cli/setup.ts`, `src/cli/hook.ts`, `.githooks/`, `~/.sluis/` or `~/.claude/settings.json`. Valid for 30 minutes. This counts for a shell command that writes there too (redirect, `tee`, `cp`, `sed -i`, `node -e`); reading is free.
 - Automatic: commits, a push to the ticket's own branch, a draft pull request.
+
+The developer can switch an approval gate off in `~/.sluis/gate.json` (`withoutApproval`, protected): `ticketWrite`, `criteriaChange`, `ready`, `handoff` or `forcePush`. `protectedEdit` is ignored there, and rules that are never allowed cannot be switched off.
 
 Only the developer runs `sluis approve`, in their own terminal; it refuses to run without one. When the hook blocks you, stop and ask. Do not try another route.
 

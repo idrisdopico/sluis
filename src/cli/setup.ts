@@ -6,7 +6,7 @@ import { createFileApprovalStore } from '../adapters/approvals/file';
 import { createPluginFlow } from '../adapters/flow/plugin';
 import { createGitRepository } from '../adapters/repository/git';
 import { isGate } from '../domains/gate';
-import type { Approval, GateContext } from '../domains/gate';
+import type { Approval, Gate, GateContext } from '../domains/gate';
 import type { FlowProvider } from '../ports/flow';
 
 const home = path.join(os.homedir(), '.sluis');
@@ -46,13 +46,27 @@ function expandHome(value: string): string {
   return value.replace(/^~(?=$|\/)/, os.homedir());
 }
 
-// Repositories where a plain push to the base branch is allowed. Lives in the protected
-// ~/.sluis folder so an agent cannot add one, and keeps local paths out of this repo.
-function directPushRepos(): string[] {
+// The developer's exceptions to the gate. Lives in the protected ~/.sluis folder so an agent
+// cannot add one, and keeps local paths out of this repo.
+function gateConfig(): { directPushRepos?: unknown; withoutApproval?: unknown } {
   const file = path.join(home, 'gate.json');
-  if (!fs.existsSync(file)) return [];
   try {
-    const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as { directPushRepos?: unknown };
+    return fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, 'utf8')) as object) : {};
+  } catch {
+    return {};
+  }
+}
+
+// Approval gates that pass without an approval, such as `handoff`.
+function withoutApproval(): Gate[] {
+  const { withoutApproval: list } = gateConfig();
+  return Array.isArray(list) ? list.filter((entry): entry is Gate => typeof entry === 'string' && isGate(entry)) : [];
+}
+
+// Repositories where a plain push to the base branch is allowed.
+function directPushRepos(): string[] {
+  const raw = gateConfig();
+  try {
     if (!Array.isArray(raw.directPushRepos)) return [];
     return raw.directPushRepos
       .filter((entry): entry is string => typeof entry === 'string' && entry !== '')
@@ -73,6 +87,7 @@ export function createGateContext(): GateContext {
   return {
     baseBranches: (process.env.SLUIS_BASE_BRANCHES ?? 'main,master,develop').split(','),
     directPushRepos: directPushRepos(),
+    withoutApproval: withoutApproval(),
     topLevel: repository.topLevel,
     protectedPaths: [
       home,

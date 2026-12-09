@@ -12,6 +12,7 @@ function context(branch = 'feat/ABC-1-thing'): GateContext {
   return {
     protectedPaths: [path.join(HOME, '.sluis'), path.join(HOME, '.claude', 'settings.json'), '/sluis/src/domains/gate'],
     baseBranches: ['main'],
+    withoutApproval: [],
     directPushRepos: [],
     topLevel: dir => dir,
     currentBranch: () => branch,

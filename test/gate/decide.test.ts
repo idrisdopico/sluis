@@ -9,6 +9,7 @@ function setup(approvals: Approval[] = [], branch: string | null = 'feat/ABC-1-t
   const consumed: Approval[] = [];
   const context: GateContext = {
     baseBranches: ['main', 'develop'],
+    withoutApproval: [],
     directPushRepos: ['/personal'],
     topLevel: dir => (dir.startsWith('/personal') ? '/personal' : dir),
     protectedPaths: ['/sluis/src/domains/gate', '/sluis/architecture.js', '/home/.sluis'],
@@ -319,5 +320,41 @@ describe('decide: commands the gate cannot read for certain', () => {
     'git status',
   ])('allows: %s', command => {
     expect(decide(bash(command), context)).toEqual({ allowed: true });
+  });
+});
+
+describe('decide: gates the developer switched off in gate.json', () => {
+  const { context, bash } = setup();
+  const handoff = { ...context, handoffTicket: (words: readonly string[]) => (words[0] === 'tracker' ? 'ABC-1' : undefined) };
+
+  it('lets a listed gate through without an approval', () => {
+    const listed = { ...handoff, withoutApproval: ['handoff' as const] };
+
+    expect(decide(bash('tracker transition ABC-1 "In Review"'), listed)).toEqual({ allowed: true });
+  });
+
+  it('still asks for a gate that is not listed', () => {
+    const listed = { ...handoff, withoutApproval: ['handoff' as const] };
+
+    expect(decide(bash('gh pr ready 12'), listed)).toEqual({
+      allowed: false,
+      reason: expect.stringContaining('sluis approve ready'),
+    });
+  });
+
+  it('never switches off the approval for the gate itself', () => {
+    const listed = { ...context, withoutApproval: ['protectedEdit' as const] };
+
+    expect(decide({ tool: 'Write', cwd: '/sluis', filePath: '/sluis/architecture.js' }, listed)).toEqual({
+      allowed: false,
+      reason: expect.stringContaining('protectedEdit is ignored in withoutApproval'),
+    });
+  });
+
+  it('never loosens a rule that is never allowed', () => {
+    const listed = { ...context, withoutApproval: ['handoff' as const, 'ready' as const, 'forcePush' as const] };
+
+    expect(decide(bash('gh pr merge 12'), listed).allowed).toBe(false);
+    expect(decide(bash('git push origin main', '/other'), listed).allowed).toBe(false);
   });
 });

@@ -14,6 +14,7 @@ export type ToolCall = {
 };
 
 export type GateContext = CommandContext & {
+  withoutApproval: readonly Gate[];
   now: () => Date;
   findApproval: (gate: Gate, subject: string) => Approval | undefined;
   consumeApproval: (approval: Approval) => void;
@@ -60,9 +61,15 @@ export function decide(call: ToolCall, context: GateContext): Decision {
     if (finding.kind === 'deny') {
       return { allowed: false, reason: `${finding.reason} Do not look for another way to do this.` };
     }
+    const listed = context.withoutApproval.includes(finding.gate);
+    // The gate guards its own code, so its own approval can never be switched off.
+    if (listed && finding.gate !== 'protectedEdit') continue;
     const approval = context.findApproval(finding.gate, finding.subject);
     if (approval === undefined || !isFresh(approval, context.now())) {
-      return blocked(finding.action, finding.gate, finding.subject);
+      const decision = blocked(finding.action, finding.gate, finding.subject);
+      return listed && !decision.allowed
+        ? { allowed: false, reason: `${decision.reason} (protectedEdit is ignored in withoutApproval in ~/.sluis/gate.json.)` }
+        : decision;
     }
     approvals.push(approval);
   }

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { BrowserWindow, Menu, Tray, app, globalShortcut, ipcMain, nativeImage, screen } from 'electron';
+import { BrowserWindow, Menu, Tray, app, dialog, globalShortcut, ipcMain, nativeImage, screen } from 'electron';
 
 import { loadHubConfig } from '../src/cli/config';
 import type { TabView } from '../src/domains/status';
@@ -154,9 +154,18 @@ async function refresh(): Promise<void> {
   if (panel?.isVisible() === true) panel.webContents.send('tabs', tabs);
 }
 
+// AeroSpace's own menu bar item is hidden on this machine; this is the one thing it was used for.
+function reloadAerospace(): void {
+  execFile('aerospace', ['reload-config'], { env: cliEnv, timeout: 5000 }, (error, _stdout, stderr) => {
+    if (error !== null) dialog.showErrorBox('AeroSpace config not reloaded', stderr.trim() || error.message);
+  });
+}
+
 function trayMenu(shortcutOk: boolean): Menu {
   return Menu.buildFromTemplate([
     { label: `Open Panel  ${shortcutOk ? SHORTCUT_LABEL : '(shortcut taken by another app)'}`, click: () => void showPanel() },
+    { type: 'separator' },
+    { label: 'Reload AeroSpace Config', click: reloadAerospace },
     { type: 'separator' },
     {
       label: 'Open at Login',

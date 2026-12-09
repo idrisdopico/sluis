@@ -95,13 +95,14 @@ function createPanel(): BrowserWindow {
   return window;
 }
 
-async function showPanel(): Promise<void> {
+// `reset` clears the search; a failed open brings the panel back as it was, text and all.
+async function showPanel(reset = true): Promise<void> {
   panel ??= createPanel();
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   const { x, y, width, height } = display.workArea;
   const [panelWidth = 680] = panel.getSize();
   panel.setPosition(Math.round(x + (width - panelWidth) / 2), Math.round(y + height * 0.18));
-  panel.webContents.send('shown');
+  if (reset) panel.webContents.send('shown');
   panel.show();
   panel.focus();
   panel.webContents.send('tabs', await readTabs());
@@ -148,7 +149,7 @@ ipcMain.handle('open', async (_event, value: unknown): Promise<CliResult> => {
     panel?.hide();
   } else {
     overlays?.dismiss(ticket);
-    await showPanel();
+    await showPanel(false);
   }
   void refresh();
   return { ok: result.ok, message: result.message };

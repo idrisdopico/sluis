@@ -23,6 +23,7 @@ type Run = {
   loaded: Promise<void>;
   waitFor?: string;
   sessionLabel: string;
+  held: Event[];
 };
 
 function createOverlay(): BrowserWindow {
@@ -108,6 +109,12 @@ export function watchOpens(dir: string, onShown: () => void): { dismiss: (ticket
   };
 
   const handle = (ticket: string, run: Run, event: Event): void => {
+    // Until the tracker has found the ticket, the panel shows the lookup; a ticket that is
+    // not found never covers the screen.
+    if (event.type === 'step' && run.overlay === undefined && !(event.id === 'ticket' && event.state === 'done')) {
+      run.held.push(event);
+      return;
+    }
     if (event.type === 'step' && event.id !== undefined && event.label !== undefined) {
       if (run.overlay === undefined) {
         const created = createOverlay();
@@ -117,6 +124,12 @@ export function watchOpens(dir: string, onShown: () => void): { dismiss: (ticket
           onShown();
         });
         send(run, { type: 'start', ticket });
+        for (const held of run.held) {
+          if (held.id !== undefined && held.label !== undefined) {
+            send(run, { type: 'step', step: { id: held.id, label: held.label, state: held.state ?? 'pending' } });
+          }
+        }
+        run.held = [];
       }
       if (event.id === 'session' && event.waitFor !== undefined) {
         run.waitFor = event.waitFor;
@@ -151,7 +164,7 @@ export function watchOpens(dir: string, onShown: () => void): { dismiss: (ticket
     if (id === undefined) return;
     let run = runs.get(ticket);
     if (run?.id !== id) {
-      run = { id, seen: 0, startedAt: Date.now() - 1000, loaded: Promise.resolve(), sessionLabel: '' };
+      run = { id, seen: 0, startedAt: Date.now() - 1000, loaded: Promise.resolve(), sessionLabel: '', held: [] };
       runs.set(ticket, run);
     }
     for (const event of events.slice(run.seen)) handle(ticket, run, event);
@@ -162,7 +175,7 @@ export function watchOpens(dir: string, onShown: () => void): { dismiss: (ticket
     const ticket = TICKET_FILE.exec(name)?.[1];
     const id = runId(readEvents(path.join(dir, name)));
     if (ticket !== undefined && id !== undefined) {
-      runs.set(ticket, { id, seen: Number.MAX_SAFE_INTEGER, startedAt: 0, loaded: Promise.resolve(), sessionLabel: '' });
+      runs.set(ticket, { id, seen: Number.MAX_SAFE_INTEGER, startedAt: 0, loaded: Promise.resolve(), sessionLabel: '', held: [] });
     }
   }
   fs.watch(dir, (_kind, name) => {

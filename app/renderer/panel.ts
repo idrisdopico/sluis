@@ -30,10 +30,12 @@ const query = document.getElementById('query') as HTMLInputElement;
 const list = document.getElementById('rows') as HTMLUListElement;
 const message = document.getElementById('message') as HTMLParagraphElement;
 const hints = document.getElementById('hints') as HTMLElement;
+const panel = document.querySelector('.panel') as HTMLElement;
 
 let tabs: TabView[] = [];
 let selected = 0;
 let confirm: Confirm | undefined;
+let opening = false;
 
 function rows(): Row[] {
   const text = query.value.trim();
@@ -131,13 +133,26 @@ async function reload(): Promise<void> {
   render();
 }
 
+function setOpening(value: boolean): void {
+  opening = value;
+  panel.classList.toggle('busy', value);
+  panel.setAttribute('aria-busy', String(value));
+  query.readOnly = value;
+}
+
 async function openSelected(): Promise<void> {
   const row = rows()[selected];
-  if (row === undefined) return;
+  if (row === undefined || opening) return;
   const ticket = row.kind === 'new' ? row.ticket : row.tab.task.ticket;
-  say(`Opening ${ticket}…`);
-  const result = await sluis.open(ticket);
-  say(result.ok ? '' : result.message, !result.ok);
+  setOpening(true);
+  say(row.kind === 'new' ? `Looking up ${ticket} in the tracker…` : `Opening ${ticket}…`);
+  try {
+    const result = await sluis.open(ticket);
+    say(result.ok ? '' : result.message, !result.ok);
+  } finally {
+    setOpening(false);
+    query.focus();
+  }
 }
 
 async function close(ticket: string): Promise<void> {
@@ -164,6 +179,8 @@ function onKey(event: KeyboardEvent): void {
     const count = rows().length;
     if (count > 0) selected = (selected + (event.key === 'ArrowDown' ? 1 : count - 1)) % count;
     render();
+  } else if (opening) {
+    event.preventDefault();
   } else if (event.key === 'Enter') {
     event.preventDefault();
     if (confirm !== undefined) void close(confirm.ticket);
@@ -196,6 +213,7 @@ sluis.onTabs(next => {
   render();
 });
 sluis.onShown(() => {
+  if (opening) return;
   query.value = '';
   selected = 0;
   confirm = undefined;

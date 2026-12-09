@@ -350,8 +350,9 @@ export function closeChecks(hub: Hub, ticket: string, now = Date.now()): string[
 export function closeTab(hub: Hub, ticket: string): string {
   const tab = hub.tabs.list().find(stored => stored.ticket === ticket);
   if (tab === undefined) throw new Error(`${ticket} has no tab.`);
-  hub.windows.focusWorkspace(MAIN_WORKSPACE);
   const closed = hub.windows.closeWorkspace(tab.workspace);
+  // Last: closing a window makes macOS focus another window of that app, wherever it is.
+  hub.windows.focusWorkspace(MAIN_WORKSPACE);
   hub.tabs.remove(ticket);
   return `Closed ${ticket}: ${closed} window${closed === 1 ? '' : 's'}, back on ${MAIN_WORKSPACE}. Its worktree and branch are left as they are.`;
 }

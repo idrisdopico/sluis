@@ -414,6 +414,22 @@ describe('opening and closing safely', () => {
     expect(openTab(hub, 'ABC-1')).toContain('Opened ABC-1');
   });
 
+  it('moves to main only after the windows are closed', () => {
+    const { hub, calls } = fakeHub('planned', true);
+    openTab(hub, 'ABC-1');
+    const order: string[] = [];
+    hub.windows.closeWorkspace = name => {
+      order.push(`close ${name}`);
+      return 2;
+    };
+    hub.windows.focusWorkspace = name => order.push(`focus ${name}`);
+
+    closeTab(hub, 'ABC-1');
+
+    expect(order).toEqual(['close ABC-1', 'focus main']);
+    expect(calls.focused).toEqual(['ABC-1']);
+  });
+
   it('keeps the tab when closing its windows fails', () => {
     const { hub } = fakeHub('planned', true);
     openTab(hub, 'ABC-1');

@@ -26,5 +26,12 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
 done
 rm -rf /Applications/Sluis.app
 ditto dist/package/Sluis-darwin-*/Sluis.app /Applications/Sluis.app
+# macOS only delivers notifications for an app whose signature covers its own bundle id;
+# the packaged app carries Electron's signature, so it is signed again, ad hoc.
+codesign --force --deep --sign - /Applications/Sluis.app
+codesign -dv /Applications/Sluis.app 2>&1 | grep -q '^Identifier=local.sluis.app$' || {
+  echo "Sluis.app is not signed as local.sluis.app: notifications would never arrive." >&2
+  exit 1
+}
 open /Applications/Sluis.app
 echo "Installed and started /Applications/Sluis.app"

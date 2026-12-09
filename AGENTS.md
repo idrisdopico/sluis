@@ -29,6 +29,7 @@ One AeroSpace workspace per ticket, named after its key. Everything else lives o
 - Tab state is `~/.sluis/tabs.json`; each tab's context file is `~/.sluis/context/<KEY>.md`, passed to the terminal as `SLUIS_CONTEXT`.
 - The order of `openTab` matters: the workspace is focused first, so the new windows land on it.
 - A Claude session in a tab gets its context through a `SessionStart` hook that runs `sluis session-context`; the hook entry lives in the protected `~/.claude/settings.json`. Keep that command silent when `SLUIS_CONTEXT` is unset and keep it reading only the context folder.
+- The same file has `Stop`, `Notification` and `UserPromptSubmit` hooks that run `sluis session-event stopped|asked|working` (async, only when `SLUIS_CONTEXT` is set). They write `<state>/sessions/<KEY>.json`, which makes a working tab show as waiting for you. The command must stay silent and always exit 0, so a hook never breaks the agent's turn.
 - `tabs --alfred` must stay fast (Alfred reruns it every second): it reads local files only, never the tracker.
 
 Every commit and every push runs `pnpm check` first (`.githooks/pre-commit` and `.githooks/pre-push`, switched on by `pnpm install`). `lint-fixtures/` breaks rules on purpose for the architecture test; normal lint ignores it, so never put real code there. It checks the files as they are on disk, not only what is staged. Never commit with `--no-verify`.

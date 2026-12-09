@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { BrowserWindow, Menu, Tray, app, dialog, globalShortcut, ipcMain, nativeImage, screen } from 'electron';
+import { BrowserWindow, Menu, Notification, Tray, app, dialog, globalShortcut, ipcMain, nativeImage, screen } from 'electron';
 
 import { loadHubConfig } from '../src/cli/config';
 import type { TabView } from '../src/domains/status';
@@ -11,7 +11,8 @@ import type { TabView } from '../src/domains/status';
 import type { CliResult } from './bridge';
 import { watchOpens } from './overlay';
 import { smokeApp } from './smoke';
-import { needsYou, trayTitle } from './tray-title';
+import { TRAY_GUID } from './tray-options';
+import { needsYou, newlyNeedingYou, trayTitle } from './tray-title';
 
 const SHORTCUT = 'Control+Command+Space';
 const SHORTCUT_LABEL = '⌃⌘Space';
@@ -68,9 +69,13 @@ function ticketPrefix(): string {
   }
 }
 
-async function readTabs(): Promise<TabView[]> {
+async function tryReadTabs(): Promise<TabView[] | undefined> {
   const result = await runCli(['tabs', '--json']);
-  return result.ok ? (JSON.parse(result.stdout) as TabView[]) : [];
+  return result.ok ? (JSON.parse(result.stdout) as TabView[]) : undefined;
+}
+
+async function readTabs(): Promise<TabView[]> {
+  return (await tryReadTabs()) ?? [];
 }
 
 function ticketArg(value: unknown): string | undefined {
@@ -127,12 +132,13 @@ function togglePanel(): void {
   else void showPanel();
 }
 
-let lastTabs: TabView[] = [];
+let lastTabs: TabView[] | undefined;
 let focused: string | undefined;
 
 function updateTray(): void {
-  const count = needsYou(lastTabs);
-  tray?.setTitle(trayTitle(lastTabs, focused));
+  const tabs = lastTabs ?? [];
+  const count = needsYou(tabs);
+  tray?.setTitle(trayTitle(tabs, focused));
   tray?.setToolTip(count > 0 ? `Sluis: ${count} tab${count === 1 ? '' : 's'} need you` : 'Sluis');
 }
 
@@ -147,8 +153,18 @@ function watchFocus(): void {
   });
 }
 
+function announce(tab: TabView): void {
+  if (!Notification.isSupported()) return;
+  const notification = new Notification({ title: `${tab.task.ticket} needs you`, body: tab.detail, silent: false });
+  notification.on('click', () => execFile('aerospace', ['workspace', tab.workspace], { env: cliEnv }, () => undefined));
+  notification.show();
+}
+
 async function refresh(): Promise<void> {
-  const tabs = await readTabs();
+  // A failed read keeps the last list, so the next good one does not announce old news.
+  const tabs = await tryReadTabs();
+  if (tabs === undefined) return;
+  for (const tab of newlyNeedingYou(lastTabs, tabs, focused)) announce(tab);
   lastTabs = tabs;
   updateTray();
   if (panel?.isVisible() === true) panel.webContents.send('tabs', tabs);
@@ -231,7 +247,7 @@ if (!smoke && !app.requestSingleInstanceLock()) {
   app.on('will-quit', () => globalShortcut.unregisterAll());
 
   void app.whenReady().then(() => {
-    tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'trayTemplate.png')));
+    tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'trayTemplate.png')), TRAY_GUID);
     const shortcutOk = globalShortcut.register(SHORTCUT, togglePanel);
     const menu = trayMenu(shortcutOk);
     tray.on('click', togglePanel);

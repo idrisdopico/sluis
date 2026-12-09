@@ -14,6 +14,7 @@ import {
   openTab,
   openTabWithProgress,
   progressFile,
+  recordSessionEvent,
   sessionContext,
 } from '../../src/cli/hub';
 import type { Hub } from '../../src/cli/hub';
@@ -363,6 +364,49 @@ describe('sessionContext', () => {
     expect(sessionContext(hub, path.join(stateDir, 'context', '..', 'secret.md'))).toBeUndefined();
     expect(sessionContext(hub, path.join(stateDir, 'context', 'notes.md'))).toBeUndefined();
     expect(sessionContext(hub, path.join(stateDir, 'context', 'ABC-2.md'))).toBeUndefined();
+  });
+});
+
+describe('recordSessionEvent', () => {
+  const contextFile = () => path.join(stateDir, 'context', 'ABC-1.md');
+  const status = (hub: Hub) => listTabs(hub).map(v => [v.status, v.detail])[0];
+
+  it('shows the tab as waiting when its agent stops, and working again on the next prompt', () => {
+    const { hub } = fakeHub('building', true);
+    openTab(hub, 'ABC-1');
+
+    recordSessionEvent(hub, contextFile(), 'stopped');
+    expect(status(hub)).toEqual(['waiting', 'Claude stopped']);
+
+    recordSessionEvent(hub, contextFile(), 'working');
+    expect(status(hub)).toEqual(['working', 'Building']);
+  });
+
+  it('shows what the agent asked, on one line', () => {
+    const { hub } = fakeHub('building', true);
+    openTab(hub, 'ABC-1');
+
+    recordSessionEvent(hub, contextFile(), 'asked', 'Claude needs your permission\nto use Bash');
+    expect(status(hub)).toEqual(['waiting', 'Claude needs your permission to use Bash']);
+  });
+
+  it('ignores events from a session that is not in a tab', () => {
+    const { hub } = fakeHub('building', true);
+    openTab(hub, 'ABC-1');
+
+    recordSessionEvent(hub, path.join(stateDir, 'context', 'ABC-2.md'), 'stopped');
+    recordSessionEvent(hub, path.join(stateDir, 'secret.md'), 'stopped');
+    expect(status(hub)).toEqual(['working', 'Building']);
+  });
+
+  it('forgets the session when the tab is closed', () => {
+    const { hub } = fakeHub('building', true);
+    openTab(hub, 'ABC-1');
+    recordSessionEvent(hub, contextFile(), 'stopped');
+    closeTab(hub, 'ABC-1');
+
+    openTab(hub, 'ABC-1');
+    expect(status(hub)).toEqual(['working', 'Building']);
   });
 });
 

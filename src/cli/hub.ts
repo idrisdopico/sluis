@@ -9,7 +9,7 @@ import { createFileTabStore } from '../adapters/tabs/file';
 import { createIterm, shellQuote } from '../adapters/terminal/iterm';
 import { createAerospace } from '../adapters/windows/aerospace';
 import { closeWarnings, statusOf, viewTabs } from '../domains/status';
-import type { TabView } from '../domains/status';
+import type { AgentSession, TabView } from '../domains/status';
 import { taskFrom } from '../domains/task';
 import { MAIN_WORKSPACE, OPEN_STEPS, isTicketKey, planOpen } from '../domains/workspace';
 import type { OpenPlan, OpenStep, OpenStepId } from '../domains/workspace';
@@ -82,14 +82,21 @@ function writeContext(hub: Hub, tab: StoredTab): string {
 
 const CONTEXT_FILE = /^[A-Z][A-Z0-9]+-\d+\.md$/;
 
-export function sessionContext(hub: Hub, file: string): string | undefined {
+// The ticket of a tab's context file, only when the file is one of ours.
+function contextTicket(hub: Hub, file: string): string | undefined {
   const dir = path.join(hub.config.stateDir, 'context');
   const resolved = path.resolve(file);
   const name = path.basename(resolved);
   if (path.dirname(resolved) !== dir || !CONTEXT_FILE.test(name) || !fs.existsSync(resolved)) {
     return undefined;
   }
-  const ticket = name.slice(0, -'.md'.length);
+  return name.slice(0, -'.md'.length);
+}
+
+export function sessionContext(hub: Hub, file: string): string | undefined {
+  const ticket = contextTicket(hub, file);
+  if (ticket === undefined) return undefined;
+  const resolved = path.resolve(file);
   const task = taskFrom(hub.flow.describeTask(ticket));
   const { status, detail } = statusOf(task);
   return [
@@ -108,6 +115,41 @@ function reopenPrompt(hub: Hub, ticket: string): string {
     `If I say yes, run ${hub.flow.statusCommand(ticket)} and continue from what it says.`,
     'If I say no, stop.',
   ].join(' ');
+}
+
+export type SessionEvent = 'stopped' | 'asked' | 'working';
+
+export function isSessionEvent(value: string | undefined): value is SessionEvent {
+  return value === 'stopped' || value === 'asked' || value === 'working';
+}
+
+function sessionFile(hub: Hub, ticket: string): string {
+  return path.join(hub.config.stateDir, 'sessions', `${ticket}.json`);
+}
+
+// Written by the agent's Stop, Notification and UserPromptSubmit hooks in a tab.
+export function recordSessionEvent(hub: Hub, contextFile: string, event: SessionEvent, message?: string): void {
+  const ticket = contextTicket(hub, contextFile);
+  if (ticket === undefined) return;
+  const session: AgentSession = {
+    waiting: event !== 'working',
+    ...(event === 'asked' && message !== undefined && message !== '' ? { message: oneLine(message) } : {}),
+  };
+  const file = sessionFile(hub, ticket);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify(session)}\n`);
+}
+
+function readSession(hub: Hub, ticket: string): AgentSession | undefined {
+  try {
+    const value: unknown = JSON.parse(fs.readFileSync(sessionFile(hub, ticket), 'utf8'));
+    if (typeof value !== 'object' || value === null) return undefined;
+    const { waiting, message } = value as Record<string, unknown>;
+    if (typeof waiting !== 'boolean') return undefined;
+    return { waiting, ...(typeof message === 'string' ? { message } : {}) };
+  } catch {
+    return undefined;
+  }
 }
 
 export function sessionMarker(hub: Hub, ticket: string): string {
@@ -321,6 +363,8 @@ export function openTabWithProgress(hub: Hub, ticket: string): string {
   }
 }
 
+const withSession = (session: AgentSession | undefined) => (session !== undefined ? { session } : {});
+
 export function listTabs(hub: Hub): TabView[] {
   const windows = hub.windows.windows();
   const focused = hub.windows.focusedWorkspace();
@@ -329,6 +373,7 @@ export function listTabs(hub: Hub): TabView[] {
       task: taskFrom(hub.flow.describeTask(tab.ticket)),
       title: tab.title,
       workspace: tab.workspace,
+      ...withSession(readSession(hub, tab.ticket)),
       windows: windows
         .filter(window => window.workspace === tab.workspace)
         .map(({ id, app, title }) => ({ id, app, title })),
@@ -360,5 +405,6 @@ export function closeTab(hub: Hub, ticket: string): string {
   // Last: closing a window makes macOS focus another window of that app, wherever it is.
   hub.windows.focusWorkspace(MAIN_WORKSPACE);
   hub.tabs.remove(ticket);
+  fs.rmSync(sessionFile(hub, ticket), { force: true });
   return `Closed ${ticket}: ${closed} window${closed === 1 ? '' : 's'}, back on ${MAIN_WORKSPACE}. Its worktree and branch are left as they are.`;
 }

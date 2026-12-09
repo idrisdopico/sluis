@@ -13,8 +13,10 @@ import {
   closeTab,
   createHub,
   goToTab,
+  isSessionEvent,
   listTabs,
   openTabWithProgress,
+  recordSessionEvent,
   sessionContext,
   sessionMarker,
 } from './hub';
@@ -26,6 +28,7 @@ const USAGE = [
   '       sluis tabs [--json | --alfred [query]]',
   '       sluis window <window-id>          focus that window, on whichever workspace it is',
   '       sluis session-context              SessionStart hook: the tab context of $SLUIS_CONTEXT',
+  '       sluis session-event <stopped|asked|working>   Stop, Notification and UserPromptSubmit hooks',
   '       sluis close <ticket> [--force]    close the tab and its windows; asks first when work is left',
   '       sluis close <ticket> --check      print what closing would warn about, as JSON',
   `       sluis approve <${GATES.join('|')}> <ticket-or-branch>`,
@@ -98,6 +101,20 @@ function printSessionContext(): number {
   return 0;
 }
 
+// A hook must never break the agent's turn, so this stays silent and always succeeds.
+function sessionEvent(event: string | undefined): number {
+  const file = process.env.SLUIS_CONTEXT;
+  if (file === undefined || file === '' || !isSessionEvent(event)) return 0;
+  try {
+    const input: unknown = JSON.parse(fs.readFileSync(0, 'utf8') || '{}');
+    const message = typeof input === 'object' && input !== null ? Reflect.get(input, 'message') : undefined;
+    recordSessionEvent(createHub(loadHubConfig()), file, event, typeof message === 'string' ? message : undefined);
+  } catch {
+    // An unreadable event leaves the last known state.
+  }
+  return 0;
+}
+
 function tabs(mode: string | undefined, query: string | undefined): number {
   const views = listTabs(createHub(loadHubConfig()));
   if (mode === '--json') {
@@ -124,6 +141,7 @@ function run(args: string[]): number {
     return 0;
   }
   if (command === 'session-context') return printSessionContext();
+  if (command === 'session-event') return sessionEvent(first);
   if (command === 'window' && first !== undefined && /^\d+$/.test(first)) {
     createHub(loadHubConfig()).windows.focusWindow(first);
     return 0;

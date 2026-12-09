@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
-import { trayTitle } from '../../app/tray-title';
+import { newlyNeedingYou, trayTitle } from '../../app/tray-title';
 import type { TabStatus, TabView } from '../../src/domains/status';
 import { taskFrom } from '../../src/domains/task';
 
-const view = (ticket: string, status: TabStatus): TabView => ({
+const view = (ticket: string, status: TabStatus, detail = ''): TabView => ({
   task: taskFrom({ ticket, progress: 'building', planApproved: true }),
   title: ticket,
   workspace: ticket,
   windows: [],
   current: false,
   status,
-  detail: '',
+  detail,
 });
 
 describe('trayTitle', () => {
@@ -30,5 +30,27 @@ describe('trayTitle', () => {
 
   it('shows nothing when AeroSpace does not answer and nothing needs you', () => {
     expect(trayTitle([], undefined)).toBe('');
+  });
+});
+
+describe('newlyNeedingYou', () => {
+  const stopped = view('ABC-1', 'waiting', 'Claude stopped');
+
+  it('announces a tab that just started needing you', () => {
+    expect(newlyNeedingYou([view('ABC-1', 'working')], [stopped], 'main')).toEqual([stopped]);
+  });
+
+  it('announces it once, not on every refresh', () => {
+    expect(newlyNeedingYou([stopped], [stopped], 'main')).toEqual([]);
+  });
+
+  it('announces it again when it needs you for something new', () => {
+    const asked = view('ABC-1', 'waiting', 'Claude needs your permission to use Bash');
+    expect(newlyNeedingYou([stopped], [asked], 'main')).toEqual([asked]);
+  });
+
+  it('stays quiet about the tab you are on, and on the first look', () => {
+    expect(newlyNeedingYou([view('ABC-1', 'working')], [stopped], 'ABC-1')).toEqual([]);
+    expect(newlyNeedingYou(undefined, [stopped], 'main')).toEqual([]);
   });
 });

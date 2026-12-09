@@ -55,6 +55,30 @@ describe('viewTabs', () => {
     expect(viewTabs([tab('ABC-1', { stage: 'plan', planApproved: false })])[0]?.detail).toBe('Planning');
     expect(viewTabs([tab('ABC-1', { stage: 'review' })])[0]?.detail).toBe('Proving the criteria');
   });
+
+  it('shows a working tab whose agent stopped as waiting for you', () => {
+    const [view] = viewTabs([{ ...tab('ABC-1', {}), session: { waiting: true } }]);
+    expect([view?.status, view?.detail]).toEqual(['waiting', 'Claude stopped']);
+
+    const [asked] = viewTabs([{ ...tab('ABC-1', {}), session: { waiting: true, message: 'Claude needs your permission to use Bash' } }]);
+    expect(asked?.detail).toBe('Claude needs your permission to use Bash');
+  });
+
+  it('keeps the flow\'s own word over a stopped agent', () => {
+    const stopped = { waiting: true };
+    const views = viewTabs([
+      { ...tab('ABC-1', { failure: 'QA failed' }), session: stopped },
+      { ...tab('ABC-2', { question: 'Approve the plan' }), session: stopped },
+      { ...tab('ABC-3', { stage: 'ready' }), session: stopped },
+      { ...tab('ABC-4', {}), session: { waiting: false } },
+    ]);
+    expect(views.map(v => [v.task.ticket, v.status, v.detail])).toEqual([
+      ['ABC-2', 'waiting', 'Approve the plan'],
+      ['ABC-1', 'failed', 'QA failed'],
+      ['ABC-4', 'working', 'Building'],
+      ['ABC-3', 'done', 'PR ready for review'],
+    ]);
+  });
 });
 
 describe('planOpen', () => {

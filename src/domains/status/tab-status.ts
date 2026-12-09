@@ -4,8 +4,12 @@ export type TabStatus = 'waiting' | 'failed' | 'working' | 'done';
 
 export type TabWindow = { id: string; app: string; title: string };
 
+// What the agent session in a tab last reported through its hooks.
+export type AgentSession = { waiting: boolean; message?: string };
+
 export type Tab = {
   task: Task;
+  session?: AgentSession;
   title: string;
   workspace: string;
   windows: TabWindow[];
@@ -19,12 +23,13 @@ export type TabView = Tab & {
 
 const ORDER: Record<TabStatus, number> = { waiting: 0, failed: 1, working: 2, done: 3 };
 
-export function statusOf(task: Task): { status: TabStatus; detail: string } {
+export function statusOf(task: Task, session?: AgentSession): { status: TabStatus; detail: string } {
   if (task.failure !== undefined) return { status: 'failed', detail: task.failure };
   if (task.question !== undefined) return { status: 'waiting', detail: task.question };
   if (task.finished || task.stage === 'ready') {
     return { status: 'done', detail: task.finished ? 'Finished' : 'PR ready for review' };
   }
+  if (session?.waiting === true) return { status: 'waiting', detail: session.message ?? 'Claude stopped' };
   if (task.stage === 'plan' && !task.planApproved) {
     return { status: 'working', detail: 'Planning' };
   }
@@ -47,7 +52,7 @@ export function closeWarnings(view: TabView, pendingWork: readonly string[], now
 
 export function viewTabs(tabs: readonly Tab[]): TabView[] {
   return tabs
-    .map(tab => ({ ...tab, ...statusOf(tab.task) }))
+    .map(tab => ({ ...tab, ...statusOf(tab.task, tab.session) }))
     .sort(
       (a, b) =>
         ORDER[a.status] - ORDER[b.status] ||

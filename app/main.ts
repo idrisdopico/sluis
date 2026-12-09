@@ -10,7 +10,7 @@ import type { TabView } from '../src/domains/status';
 
 import type { CliResult } from './bridge';
 import { watchOpens } from './overlay';
-import { smokeOverlay } from './smoke';
+import { smokeApp } from './smoke';
 
 const SHORTCUT = 'Control+Command+Space';
 const SHORTCUT_LABEL = '⌃⌘Space';
@@ -152,17 +152,18 @@ function trayMenu(shortcutOk: boolean): Menu {
   ]);
 }
 
+async function afterFailedOpen(ticket: string): Promise<void> {
+  overlays?.dismiss(ticket);
+  await showPanel(false);
+}
+
 ipcMain.handle('tabs', () => readTabs());
 ipcMain.handle('open', async (_event, value: unknown): Promise<CliResult> => {
   const ticket = ticketArg(value);
   if (ticket === undefined) return { ok: false, message: 'Not a ticket key.' };
   const result = await runCli(['open', ticket]);
-  if (result.ok) {
-    panel?.hide();
-  } else {
-    overlays?.dismiss(ticket);
-    await showPanel(false);
-  }
+  if (result.ok) panel?.hide();
+  else await afterFailedOpen(ticket);
   void refresh();
   return { ok: result.ok, message: result.message };
 });
@@ -207,6 +208,6 @@ if (!smoke && !app.requestSingleInstanceLock()) {
     setInterval(() => void refresh(), REFRESH_MS);
     void refresh();
     void showPanel();
-    if (smoke) void smokeOverlay(overlays, progressDir);
+    if (smoke) void smokeApp({ watcher: overlays, dir: progressDir, panel: () => panel, afterFailedOpen });
   });
 }

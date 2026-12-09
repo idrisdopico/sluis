@@ -3,9 +3,8 @@ import path from 'node:path';
 
 import { BrowserWindow, screen } from 'electron';
 
-import type { OpenStep } from '../src/domains/workspace';
-
 import type { OpenProgress } from './bridge';
+import { releaseSteps, type StepEvent } from './overlay-steps';
 import { overlayWindowOptions } from './overlay-window';
 
 const SESSION_TIMEOUT_MS = 45000;
@@ -14,7 +13,7 @@ const HOLD_MS = 900;
 const FAILED_HOLD_MS = 2500;
 const TICKET_FILE = /^([A-Z][A-Z0-9]+-\d+)\.jsonl$/;
 
-type Event = { type?: unknown; run?: unknown; message?: unknown } & Partial<OpenStep>;
+type Event = { type?: unknown; run?: unknown; message?: unknown } & StepEvent;
 
 type Run = {
   id: string;
@@ -24,7 +23,7 @@ type Run = {
   loaded: Promise<void>;
   waitFor?: string;
   sessionLabel: string;
-  held: Event[];
+  held: StepEvent[];
 };
 
 function createOverlay(): BrowserWindow {
@@ -95,13 +94,10 @@ export function watchOpens(dir: string, onShown: () => void): OpenWatcher {
   };
 
   const handle = (ticket: string, run: Run, event: Event): void => {
-    // Until the tracker has found the ticket, the panel shows the lookup; a ticket that is
-    // not found never covers the screen.
-    if (event.type === 'step' && run.overlay === undefined && !(event.id === 'ticket' && event.state === 'done')) {
-      run.held.push(event);
-      return;
-    }
-    if (event.type === 'step' && event.id !== undefined && event.label !== undefined) {
+    if (event.type === 'step') {
+      const released = releaseSteps(run.held, event, run.overlay !== undefined);
+      run.held = released.held;
+      if (released.show.length === 0) return;
       if (run.overlay === undefined) {
         const created = createOverlay();
         run.overlay = created;
@@ -110,18 +106,15 @@ export function watchOpens(dir: string, onShown: () => void): OpenWatcher {
           onShown();
         });
         send(run, { type: 'start', ticket });
-        for (const held of run.held) {
-          if (held.id !== undefined && held.label !== undefined) {
-            send(run, { type: 'step', step: { id: held.id, label: held.label, state: held.state ?? 'pending' } });
-          }
+      }
+      for (const step of released.show) {
+        if (step.id === undefined || step.label === undefined) continue;
+        if (step.id === 'session' && step.waitFor !== undefined) {
+          run.waitFor = step.waitFor;
+          run.sessionLabel = step.label;
         }
-        run.held = [];
+        send(run, { type: 'step', step: { id: step.id, label: step.label, state: step.state ?? 'pending' } });
       }
-      if (event.id === 'session' && event.waitFor !== undefined) {
-        run.waitFor = event.waitFor;
-        run.sessionLabel = event.label;
-      }
-      send(run, { type: 'step', step: { id: event.id, label: event.label, state: event.state ?? 'pending' } });
     } else if (event.type === 'failed' && run.overlay !== undefined) {
       send(run, { type: 'failed', message: typeof event.message === 'string' ? event.message : 'Could not open it.' });
       close(ticket, run, FAILED_HOLD_MS);

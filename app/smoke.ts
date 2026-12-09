@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { app } from 'electron';
+import { app, type BrowserWindow } from 'electron';
 
 import type { OpenWatcher } from './overlay';
 
@@ -16,19 +16,28 @@ const EVENTS = [
   { type: 'step', id: 'ticket', label: 'ABC-1: Smoke test', state: 'done' },
   { type: 'step', id: 'workspace', label: 'Creating workspace ABC-1', state: 'active' },
 ];
-const EXPECTED = 'Opening ABC-1 | ticket:done workspace:active';
+
+type Check = { name: string; shown: string; expected: string };
+
+type SmokeApp = {
+  watcher: OpenWatcher;
+  dir: string;
+  panel: () => BrowserWindow | undefined;
+  afterFailedOpen: (ticket: string) => Promise<void>;
+};
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
-  return Promise.race([promise, wait(ms).then(() => undefined)]);
+// A page that does not answer was paused by Chromium: that left the overlay card empty.
+async function ask(window: BrowserWindow, script: string): Promise<string> {
+  const answer = await Promise.race([
+    window.webContents.executeJavaScript(script) as Promise<string>,
+    wait(PAGE_TIMEOUT_MS).then(() => undefined),
+  ]);
+  return answer ?? 'the page did not answer (paused?)';
 }
 
-// Plays a fake open into the app's progress folder and asks the real overlay page what it
-// shows. A page that does not answer was paused by Chromium: that left the card empty.
-export async function smokeOverlay(watcher: OpenWatcher, dir: string): Promise<void> {
-  // The real app shows its panel at start-up; an open arrives later, with the panel hidden.
-  await wait(STARTUP_MS);
+async function overlayShowsSteps({ watcher, dir }: SmokeApp): Promise<Check> {
   const file = path.join(dir, 'ABC-1.jsonl');
   fs.writeFileSync(file, '');
   for (const event of EVENTS) {
@@ -36,22 +45,40 @@ export async function smokeOverlay(watcher: OpenWatcher, dir: string): Promise<v
     await wait(150);
   }
   await wait(1000);
-
   const overlay = watcher.overlay('ABC-1');
   const shown =
     overlay === undefined
       ? 'no overlay window'
-      : ((await withTimeout(
-          overlay.webContents.executeJavaScript(
-            `document.getElementById('heading').textContent + ' | ' +
-             [...document.querySelectorAll('#steps li')].map(li => li.querySelector('.label').textContent === 'ABC-1: Smoke test' ? 'ticket:' + li.dataset.state : 'workspace:' + li.dataset.state).join(' ')`,
-          ) as Promise<string>,
-          PAGE_TIMEOUT_MS,
-        )) ?? 'the page did not answer (paused?)');
+      : await ask(
+          overlay,
+          `document.getElementById('heading').textContent + ' | ' +
+           [...document.querySelectorAll('#steps li')].map(li => li.querySelector('.label').textContent === 'ABC-1: Smoke test' ? 'ticket:' + li.dataset.state : 'workspace:' + li.dataset.state).join(' ')`,
+        );
+  return { name: 'overlay', shown, expected: 'Opening ABC-1 | ticket:done workspace:active' };
+}
 
-  const ok = shown === EXPECTED;
-  process.stdout.write(`${ok ? 'ok' : 'FAILED'} overlay smoke test: ${shown}\n`);
-  if (!ok) process.stdout.write(`expected: ${EXPECTED}\n`);
-  fs.rmSync(dir, { recursive: true, force: true });
-  app.exit(ok ? 0 : 1);
+async function panelKeepsSearch({ panel, afterFailedOpen }: SmokeApp): Promise<Check> {
+  const window = panel();
+  const check = { name: 'panel after a failed open', expected: 'ABC-2' };
+  if (window === undefined) return { ...check, shown: 'no panel window' };
+  await ask(
+    window,
+    `(() => { const q = document.getElementById('query'); q.value = 'ABC-2'; q.dispatchEvent(new Event('input')); return ''; })()`,
+  );
+  await afterFailedOpen('ABC-2');
+  await wait(300);
+  return { ...check, shown: await ask(window, `document.getElementById('query').value`) };
+}
+
+// Starts from the app as it normally runs: its panel shows at start-up, an open arrives later.
+export async function smokeApp(target: SmokeApp): Promise<void> {
+  await wait(STARTUP_MS);
+  const checks = [await overlayShowsSteps(target), await panelKeepsSearch(target)];
+  for (const { name, shown, expected } of checks) {
+    const ok = shown === expected;
+    process.stdout.write(`${ok ? 'ok' : 'FAILED'} smoke test, ${name}: ${shown}\n`);
+    if (!ok) process.stdout.write(`expected: ${expected}\n`);
+  }
+  fs.rmSync(target.dir, { recursive: true, force: true });
+  app.exit(checks.every(c => c.shown === c.expected) ? 0 : 1);
 }

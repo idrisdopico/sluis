@@ -124,16 +124,40 @@ const LOCK_STALE_MS = 2 * 60_000;
 // A second open of the same ticket while the first is still busy would start a second agent.
 function lockOpen(hub: Hub, ticket: string): () => void {
   const file = path.join(hub.config.stateDir, 'progress', `${ticket}.lock`);
+  const token = `${process.pid}-${Date.now()}-${Math.random()}`;
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  try {
-    fs.closeSync(fs.openSync(file, 'wx'));
-  } catch {
-    if (Date.now() - fs.statSync(file).mtimeMs < LOCK_STALE_MS) {
-      throw new Error(`${ticket} is already being opened.`);
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      fs.writeFileSync(file, token, { flag: 'wx' });
+      break;
+    } catch {
+      const age = lockAge(file);
+      if (age === undefined && attempt === 0) continue;
+      if (age !== undefined && age < LOCK_STALE_MS) throw new Error(`${ticket} is already being opened.`);
+      fs.writeFileSync(file, token);
+      break;
     }
-    fs.writeFileSync(file, '');
   }
-  return () => fs.rmSync(file, { force: true });
+  // An open that outlived its lock must not remove the lock of the open that took it over.
+  return () => {
+    if (readIfPresent(file) === token) fs.rmSync(file, { force: true });
+  };
+}
+
+function lockAge(file: string): number | undefined {
+  try {
+    return Date.now() - fs.statSync(file).mtimeMs;
+  } catch {
+    return undefined;
+  }
+}
+
+function readIfPresent(file: string): string | undefined {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    return undefined;
+  }
 }
 
 // A tab whose windows were all closed by hand has nothing to switch to.
@@ -144,7 +168,12 @@ function liveTab(hub: Hub, ticket: string): StoredTab | undefined {
   return undefined;
 }
 
-export function openTab(hub: Hub, ticket: string, report: (step: OpenStep) => void = () => undefined): string {
+export function openTab(
+  hub: Hub,
+  ticket: string,
+  report: (step: OpenStep) => void = () => undefined,
+  onStart: () => void = () => undefined,
+): string {
   if (!isTicketKey(ticket)) throw new Error(`'${ticket}' is not a ticket key.`);
 
   const existing = liveTab(hub, ticket);
@@ -154,6 +183,7 @@ export function openTab(hub: Hub, ticket: string, report: (step: OpenStep) => vo
   }
   const unlock = lockOpen(hub, ticket);
   try {
+    onStart();
     return openNewTab(hub, ticket, report);
   } finally {
     unlock();
@@ -177,6 +207,7 @@ function openNewTab(hub: Hub, ticket: string, report: (step: OpenStep) => void):
   report({ id: 'ticket', label: `${ticket}: ${info.title}`, state: 'done' });
 
   report({ id: 'workspace', label: `Creating workspace ${plan.workspace}`, state: 'active' });
+  const windowsBefore = hub.windows.windowCount(plan.workspace);
   hub.windows.focusWorkspace(plan.workspace);
   report({ id: 'workspace', label: `Workspace ${plan.workspace}`, state: 'done' });
 
@@ -184,8 +215,13 @@ function openNewTab(hub: Hub, ticket: string, report: (step: OpenStep) => void):
     return startTab(hub, { ticket, title: info.title, url: info.url, plan }, report);
   } catch (error) {
     // Leave no windows behind without a tab: a retry would start a second agent next to them.
-    hub.windows.closeWorkspace(plan.workspace);
-    hub.windows.focusWorkspace(MAIN_WORKSPACE);
+    // Windows that were on the workspace before this open are not ours to close.
+    try {
+      if (windowsBefore === 0) hub.windows.closeWorkspace(plan.workspace);
+      hub.windows.focusWorkspace(MAIN_WORKSPACE);
+    } catch {
+      // The open's own error says more than a failed clean-up.
+    }
     throw error;
   }
 }
@@ -267,14 +303,20 @@ export function openTabWithProgress(hub: Hub, ticket: string): string {
   const file = progressFile(hub, ticket);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const write = (event: object): void => fs.appendFileSync(file, `${JSON.stringify(event)}\n`);
-  fs.writeFileSync(file, '');
-  write({ type: 'begin', run: `${process.pid}-${Date.now()}` });
+  // The file is only reset once this open holds the lock, so a refused second open never
+  // wipes the steps of the one that is running.
+  let started = false;
+  const start = (): void => {
+    fs.writeFileSync(file, '');
+    write({ type: 'begin', run: `${process.pid}-${Date.now()}` });
+    started = true;
+  };
   try {
-    const message = openTab(hub, ticket, step => write({ type: 'step', ...step }));
-    write({ type: 'done' });
+    const message = openTab(hub, ticket, step => write({ type: 'step', ...step }), start);
+    if (started) write({ type: 'done' });
     return message;
   } catch (error) {
-    write({ type: 'failed', message: error instanceof Error ? error.message : String(error) });
+    if (started) write({ type: 'failed', message: error instanceof Error ? error.message : String(error) });
     throw error;
   }
 }

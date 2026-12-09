@@ -2,7 +2,15 @@ import os from 'node:os';
 import path from 'node:path';
 
 import type { Gate } from './approval';
-import { PROTECTED_SUBJECT, assignments, protectedWrite } from './protected-writes';
+import {
+  INLINE_CODE,
+  PROTECTED_SUBJECT,
+  RUNNERS,
+  assignments,
+  expandWord,
+  isFileWriter,
+  protectedWrite,
+} from './protected-writes';
 import type { Variables } from './protected-writes';
 import { splitSegments } from './shell';
 
@@ -21,9 +29,15 @@ export type CommandContext = {
 };
 
 const PREFIXES = new Set(['sudo', 'doas', 'command', 'env', 'time', 'nohup', 'exec', 'nice', 'caffeinate', 'xargs']);
+// Shell keywords in front of a command: the command after them still runs.
+const KEYWORDS = new Set(['if', 'then', 'do', 'else', 'elif', 'while', 'until', '!']);
+// These add arguments the gate never sees.
+const ADDS_ARGUMENTS = new Set(['xargs', 'parallel']);
+const BRACE_EXPANSION = /\{[^{}\s]*(,|\.\.)[^{}\s]*\}/;
+const SKIP_HOOKS_ENV = /^(HUSKY=0|HUSKY_SKIP_HOOKS=.+|LEFTHOOK=0|SKIP_HOOKS=.+)$/;
+const PUSH_CONFIG = /^(push|remote|branch)\./i;
 const PREFIX_OPTIONS_WITH_VALUE = new Set(['-u', '-g', '-C', '-D', '-h', '-p', '-U', '-r', '-t', '-n', '-I', '-L', '-P', '-s', '-w', '--user', '--group', '--chdir', '--unset']);
 const SCRIPT_OPTIONS_WITH_VALUE = new Set(['-t', '-T']);
-const REDIRECTING_GIT_ENV = /^GIT_(DIR|WORK_TREE)=/;
 const PLAIN_REF = /^[\w./@+-]+$/;
 const SHELLS = new Set(['bash', 'sh', 'zsh']);
 const GIT_OPTIONS_WITH_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree']);
@@ -60,6 +74,8 @@ function stripPrefixes(words: readonly string[]): string[] {
   while (start < words.length) {
     const word = path.basename(words[start] ?? '');
     if (word === 'script') start = afterScript(words, start);
+    else if (word === 'timeout') start = skipOptions(words, start + 1, PREFIX_OPTIONS_WITH_VALUE) + 1;
+    else if (KEYWORDS.has(words[start] ?? '')) start += 1;
     else if (PREFIXES.has(word)) start = skipOptions(words, start + 1, PREFIX_OPTIONS_WITH_VALUE);
     else if (/^\w+=/.test(words[start] ?? '')) start += 1;
     else break;
@@ -71,10 +87,22 @@ function redirectsGit(variables: Variables): boolean {
   return variables.has('GIT_DIR') || variables.has('GIT_WORK_TREE');
 }
 
+// `NAME=value command` sets NAME for that one command.
 function segmentVariables(words: readonly string[], variables: Variables): Variables {
-  const set = words.filter(word => REDIRECTING_GIT_ENV.test(word));
+  const set = words.filter(word => /^[A-Za-z_]\w*=/.test(word));
   if (set.length === 0) return variables;
-  return new Map([...variables, ...set.map(word => [word.slice(0, word.indexOf('=')), ''] as const)]);
+  return new Map([
+    ...variables,
+    ...set.map(word => [word.slice(0, word.indexOf('=')), word.slice(word.indexOf('=') + 1)] as const),
+  ]);
+}
+
+const INLINE_RISK = /\bgit\b[^\n]*\bpush\b|\bgh\b[^\n]*\b(merge|ready)\b|\bsluis\b[^\n]*\bapprove\b|hookspath|--no-verify/i;
+
+function inlineRunsGate(words: readonly string[]): boolean {
+  if (!RUNNERS.has(path.basename(words[0] ?? ''))) return false;
+  const at = words.findIndex((word, i) => i > 0 && INLINE_CODE.has(word));
+  return at !== -1 && INLINE_RISK.test(words.slice(at + 1).join(' '));
 }
 
 function subjectFor(dir: string, context: CommandContext): string | undefined {
@@ -183,6 +211,7 @@ function checkGit(
     if (option === '-c' && /^alias\./i.test(words[i + 1] ?? '')) {
       return [deny('Defining a git alias inside a command is never allowed.')];
     }
+    if (option === '-c' && PUSH_CONFIG.test(words[i + 1] ?? '')) otherRepo = true;
     i += GIT_OPTIONS_WITH_VALUE.has(option) ? 2 : 1;
   }
   const subcommand = words[i];
@@ -196,7 +225,10 @@ function checkGit(
     return checkCommand(expanded, gitDir, { ...context, gitAlias: () => undefined }, new Map(variables));
   }
 
-  if (skipsHooks(words, subcommand, args)) {
+  if (subcommand === 'config' && args.some(arg => /^alias\./i.test(arg)) && !args.some(arg => /^--(get|list|unset)/.test(arg) || arg === '-l')) {
+    return [deny('Defining a git alias is never allowed.')];
+  }
+  if (skipsHooks(words, subcommand, args) || (isHookRun(subcommand) && hooksOffByEnv(variables))) {
     return [deny('Skipping git hooks is never allowed.')];
   }
   if (subcommand !== 'push') return [];
@@ -206,15 +238,31 @@ function checkGit(
   return checkPush(args, gitDir, context);
 }
 
+function isHookRun(subcommand: string | undefined): boolean {
+  return subcommand === 'commit' || subcommand === 'push' || subcommand === 'merge';
+}
+
+function hooksOffByEnv(variables: Variables): boolean {
+  return [...variables].some(([name, value]) => SKIP_HOOKS_ENV.test(`${name}=${value}`));
+}
+
+const COMMIT_OPTIONS_WITH_VALUE = new Set(['-m', '--message', '-F', '--file', '-C', '-c', '--author', '--date', '-t', '--template']);
+
+// Git takes any unambiguous start of a long option: `--no-veri` is `--no-verify`.
+function isNoVerify(arg: string): boolean {
+  return arg.length >= '--no-v'.length && '--no-verify'.startsWith(arg);
+}
+
 function skipsHooks(
   words: readonly string[],
   subcommand: string | undefined,
   args: readonly string[],
 ): boolean {
   if (words.some(word => /^core\.hookspath/i.test(word))) return true;
-  if (subcommand !== 'commit' && subcommand !== 'push') return false;
-  if (args.includes('--no-verify')) return true;
-  return subcommand === 'commit' && args.some(arg => /^-[a-zA-Z]*n/.test(arg));
+  if (!isHookRun(subcommand)) return false;
+  const flags = args.filter((arg, i) => !COMMIT_OPTIONS_WITH_VALUE.has(args[i - 1] ?? ''));
+  if (flags.some(isNoVerify)) return true;
+  return subcommand === 'commit' && flags.some(arg => /^-[a-zA-Z]*n/.test(arg));
 }
 
 function checkGhApi(text: string, dir: string, context: CommandContext): Finding[] {
@@ -262,15 +310,18 @@ function nestedCommand(words: readonly string[]): string | undefined {
   return flag === -1 ? undefined : words[flag + 1];
 }
 
-function changeDir(dir: string | undefined, target: string | undefined) {
-  if (dir === undefined || target === undefined) return undefined;
-  if (target === '~' || target.startsWith('~/')) {
-    return path.join(os.homedir(), target.slice(1));
-  }
-  if (target.startsWith('~') || target.includes('$') || target === '-') {
-    return undefined;
-  }
-  return path.resolve(dir, target);
+function changeDir(dir: string | undefined, target: string | undefined, variables: Variables) {
+  if (dir === undefined) return undefined;
+  if (target === undefined) return os.homedir();
+  if (target === '-' || /^~[^/]/.test(target)) return undefined;
+  const expanded = expandWord(target, variables);
+  return expanded === undefined ? undefined : path.resolve(dir, expanded);
+}
+
+function runsUnseenArguments(raw: readonly string[], words: readonly string[]): boolean {
+  const exe = path.basename(words[0] ?? '');
+  const relevant = exe === 'git' || exe === 'gh' || words.some(word => /sluis/.test(word));
+  return relevant && raw.some(word => ADDS_ARGUMENTS.has(path.basename(word)));
 }
 
 function checkSegment(
@@ -283,6 +334,9 @@ function checkSegment(
   const nested = nestedCommand(words);
   if (nested !== undefined) return checkCommand(nested, dir, context, new Map(variables));
 
+  if (inlineRunsGate(words)) {
+    return [deny('Cannot tell what this inline code runs: it names a git push, a merge, hooks or an approval.')];
+  }
   if (words.includes('approve') && words.some(word => /sluis/.test(word))) {
     return [deny('Only the developer approves a gate, in their own terminal.')];
   }
@@ -320,6 +374,9 @@ export function checkCommand(
 ): Finding[] {
   const findings: Finding[] = [];
   let dir: string | undefined = cwd;
+  if (BRACE_EXPANSION.test(command) && /\b(git|gh)\b/.test(command)) {
+    return [deny('Cannot tell what this command runs: brace expansion with git or gh.')];
+  }
 
   for (const segment of splitSegments(command)) {
     if (assignments(segment.words, variables)) continue;
@@ -328,13 +385,17 @@ export function checkCommand(
     const written = protectedWrite(segment, words, dir ?? cwd, variables, context.protectedPaths);
     if (written !== undefined) findings.push(protectedFinding(written));
     if (words.length === 0) continue;
+    if (runsUnseenArguments(segment.words, words)) {
+      findings.push(deny('Cannot tell what this command runs: xargs adds arguments the gate never sees.'));
+      continue;
+    }
     if (words[0] === 'cd' || words[0] === 'pushd') {
-      dir = changeDir(dir, words.find((word, i) => i > 0 && !word.startsWith('-')));
+      dir = changeDir(dir, words.find((word, i) => i > 0 && !word.startsWith('-')), variables);
     } else if (words[0] === 'popd') {
       dir = undefined;
     } else if (dir === undefined) {
       const isPush = path.basename(words[0] ?? '') === 'git' && words.includes('push');
-      if (isPush || checkSegment(words, cwd, context, segmentVars).length > 0) {
+      if (isPush || isFileWriter(words, segment) || checkSegment(words, cwd, context, segmentVars).length > 0) {
         findings.push(deny('Cannot tell which folder this command runs in.'));
       }
     } else {

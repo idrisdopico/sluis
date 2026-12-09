@@ -357,13 +357,41 @@ describe('opening and closing safely', () => {
   });
 
   it('closes the windows of a half-finished open and saves no tab', () => {
-    const { hub, calls } = fakeHub('planned', true, false, { failTerminal: true });
+    const { hub, calls } = fakeHub('planned', true, false, { failTerminal: true, windowCount: 0 });
 
     expect(() => openTab(hub, 'ABC-1')).toThrow('iTerm did not answer');
     expect(calls.closedWorkspaces).toEqual(['ABC-1']);
     expect(calls.focused.at(-1)).toBe('main');
     expect(hub.tabs.list()).toEqual([]);
     expect(fs.existsSync(path.join(stateDir, 'progress', 'ABC-1.lock'))).toBe(false);
+  });
+
+  it('leaves windows alone that were on the workspace before a failed open', () => {
+    const { hub, calls } = fakeHub('planned', true, false, { failTerminal: true, windowCount: 1 });
+
+    expect(() => openTab(hub, 'ABC-1')).toThrow('iTerm did not answer');
+    expect(calls.closedWorkspaces).toEqual([]);
+  });
+
+  it('keeps the steps of a running open when a second open is refused', () => {
+    const { hub } = fakeHub('planned', true);
+    const file = progressFile(hub, 'ABC-1');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(path.join(path.dirname(file), 'ABC-1.lock'), 'someone-else');
+    fs.writeFileSync(file, '{"type":"begin","run":"first"}\n');
+
+    expect(() => openTabWithProgress(hub, 'ABC-1')).toThrow('ABC-1 is already being opened.');
+    expect(fs.readFileSync(file, 'utf8')).toBe('{"type":"begin","run":"first"}\n');
+  });
+
+  it('does not remove a lock another open took over', () => {
+    const { hub } = fakeHub('planned', true);
+    const lock = path.join(stateDir, 'progress', 'ABC-1.lock');
+    hub.terminal.openWindow = () => fs.writeFileSync(lock, 'taken-over');
+
+    openTab(hub, 'ABC-1');
+
+    expect(fs.readFileSync(lock, 'utf8')).toBe('taken-over');
   });
 
   it('refuses a second open of a ticket that is still being opened', () => {

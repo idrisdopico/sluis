@@ -351,14 +351,15 @@ if (!smoke && !app.requestSingleInstanceLock()) {
     tray.on('click', togglePanel);
     tray.on('right-click', () => tray?.popUpContextMenu(menu));
     overlays = watchOpens(progressDir, () => panel?.hide());
-    if (!smoke) {
-      for (const [ticket, seenWorking] of loadMoved(movedFile())) closeWhenDone.set(ticket, seenWorking);
-      watchAsks({ env: cliEnv, titleOf, handoffState, onMoved: rememberMove });
-    }
+    const asksDir = path.join(progressDir, 'asks');
+    if (!smoke) for (const [ticket, seenWorking] of loadMoved(movedFile())) closeWhenDone.set(ticket, seenWorking);
+    const asks = smoke
+      ? watchAsks({ dir: asksDir, env: cliEnv, titleOf: () => 'Smoke test', handoffState: () => 'In Review', onMoved: rememberMove })
+      : watchAsks({ env: cliEnv, titleOf, handoffState, onMoved: rememberMove });
     setInterval(() => void refresh(), REFRESH_MS);
     setInterval(watchFocus, FOCUS_MS);
     void refresh();
     void showPanel();
-    if (smoke) void smokeApp({ watcher: overlays, dir: progressDir, panel: () => panel, afterFailedOpen });
+    if (smoke) void smokeApp({ watcher: overlays, dir: progressDir, panel: () => panel, afterFailedOpen, asks, asksDir });
   });
 }

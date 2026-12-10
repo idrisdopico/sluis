@@ -14,6 +14,8 @@ const POLL_MS = 500;
 const RESULT_MS = 1600;
 
 type Options = {
+  // Where the requests are; the smoke test passes a scratch folder.
+  dir?: string;
   env: NodeJS.ProcessEnv;
   titleOf: (ticket: string) => string;
   handoffState: () => string;
@@ -21,8 +23,10 @@ type Options = {
 };
 
 // The gate waits in its hook while this window asks; the answer goes back through the file.
-export function watchAsks({ env, titleOf, handoffState, onMoved }: Options): void {
-  const asks = createFileAsks(path.join(os.homedir(), '.sluis', 'asks'));
+export type AskWatcher = { window: () => BrowserWindow | undefined };
+
+export function watchAsks({ dir = path.join(os.homedir(), '.sluis', 'asks'), env, titleOf, handoffState, onMoved }: Options): AskWatcher {
+  const asks = createFileAsks(dir);
   asks.listen(process.pid);
   let window: BrowserWindow | undefined;
   let shown: string | undefined;
@@ -93,4 +97,5 @@ export function watchAsks({ env, titleOf, handoffState, onMoved }: Options): voi
   });
 
   setInterval(check, POLL_MS);
+  return { window: () => window };
 }

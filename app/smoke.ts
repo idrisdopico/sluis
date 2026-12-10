@@ -3,6 +3,10 @@ import path from 'node:path';
 
 import { app, type BrowserWindow } from 'electron';
 
+import { createFileAsks } from '../src/adapters/asks/file';
+
+import { ARM_MS } from './ask-view';
+import type { AskWatcher } from './ask-window';
 import type { OpenWatcher } from './overlay';
 
 const PAGE_TIMEOUT_MS = 3000;
@@ -24,6 +28,8 @@ type SmokeApp = {
   dir: string;
   panel: () => BrowserWindow | undefined;
   afterFailedOpen: (ticket: string) => Promise<void>;
+  asks: AskWatcher;
+  asksDir: string;
 };
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -70,10 +76,28 @@ async function panelKeepsSearch({ panel, afterFailedOpen }: SmokeApp): Promise<C
   return { ...check, shown: await ask(window, `document.getElementById('query').value`) };
 }
 
+// A request as the gate posts it: the window shows the ticket and the state, and Move answers yes.
+async function moveWindowAnswers({ asks, asksDir }: SmokeApp): Promise<Check> {
+  const channel = createFileAsks(asksDir);
+  channel.post({ id: '1-smoke', gate: 'handoff', subject: 'ABC-1', action: 'Moving ABC-1', pid: process.pid });
+  await wait(2000);
+  const check = { name: 'Move window', expected: 'Move ABC-1 to In Review? | Smoke test | In Review | yes' };
+  const window = asks.window();
+  if (window === undefined) return { ...check, shown: 'no Move window' };
+  const text = await ask(
+    window,
+    `[document.getElementById('heading').textContent, document.getElementById('title').textContent, [...document.querySelectorAll('.state')].map(s => s.textContent).join(',')].join(' | ')`,
+  );
+  await wait(ARM_MS);
+  await ask(window, `(() => { document.getElementById('yes').click(); return ''; })()`);
+  await wait(300);
+  return { ...check, shown: `${text} | ${channel.answerOf('1-smoke') ?? 'no answer'}` };
+}
+
 // Starts from the app as it normally runs: its panel shows at start-up, an open arrives later.
 export async function smokeApp(target: SmokeApp): Promise<void> {
   await wait(STARTUP_MS);
-  const checks = [await overlayShowsSteps(target), await panelKeepsSearch(target)];
+  const checks = [await overlayShowsSteps(target), await panelKeepsSearch(target), await moveWindowAnswers(target)];
   for (const { name, shown, expected } of checks) {
     const ok = shown === expected;
     process.stdout.write(`${ok ? 'ok' : 'FAILED'} smoke test, ${name}: ${shown}\n`);

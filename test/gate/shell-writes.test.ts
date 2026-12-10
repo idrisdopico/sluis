@@ -48,6 +48,11 @@ describe('decide: shell commands that change protected files', () => {
     'R=/bin/rm; $R /sluis/dist/main.mjs',
     '$UNKNOWN /sluis/dist/main.mjs',
     'N=/usr/local/bin/node; $N -e "x" /sluis/dist/main.mjs',
+    'for f in /sluis/dist/hook.mjs; do rm "$f"; done',
+    'for f in /sluis/dist/hook.mjs; do cat /tmp/x > "$f"; done',
+    'for f in /sluis/dist/hook.mjs; do cat "$f"; cp /tmp/x "$f"; done',
+    'for f in /sluis/dist/hook.mjs; do cat $(rm "$f"); done',
+    'for f in /sluis/dist/hook.mjs; do cat "$f"',
   ])('needs the developer: %s', command => {
     expect(decide(bash(command), context())).toEqual({
       allowed: false,
@@ -63,6 +68,8 @@ describe('decide: shell commands that change protected files', () => {
     'node /sluis/dist/main.mjs tabs --json',
     'N=/usr/local/bin/node; M=/sluis/dist/main.mjs; $N $M close ABC-1 --check',
     'git -C /sluis diff -- dist',
+    'for f in /sluis/dist/hook.mjs /sluis/dist/main.mjs; do cat "$f"; done',
+    'for f in ~/.sluis/sessions/*.json; do echo "$f"; cat "$f" | head -3; done',
     'echo done > /tmp/out.txt',
     'pnpm test 2>&1 | tail -5',
     'D=/tmp/scratch; echo x > $D/out.txt',

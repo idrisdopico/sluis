@@ -94,6 +94,16 @@ function isReadOnly(words: readonly string[]): boolean {
   return READ_ONLY_GIT.has(words[i] ?? '');
 }
 
+// A command that only reads: no output to a file, and no command run inside its arguments.
+export function onlyReads(words: readonly string[], segment: Segment): boolean {
+  return (
+    words.length > 0 &&
+    isReadOnly(words) &&
+    !segment.redirects.some(redirect => redirect.write && !/^\/dev\//.test(redirect.target)) &&
+    !segment.words.some(word => /\$\(|`/.test(word))
+  );
+}
+
 // The name counts only as whole path segments: '.sluis' in 'local.sluis.app' is not the folder.
 function namesPath(code: string, form: string): boolean {
   const escaped = form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

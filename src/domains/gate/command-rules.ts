@@ -9,10 +9,12 @@ import {
   assignments,
   expandWord,
   isFileWriter,
+  onlyReads,
   protectedWrite,
 } from './protected-writes';
 import type { Variables } from './protected-writes';
 import { splitSegments } from './shell';
+import type { Segment } from './shell';
 
 export type Finding =
   | { kind: 'deny'; reason: string }
@@ -253,12 +255,23 @@ function isNoVerify(arg: string): boolean {
   return arg.length >= '--no-v'.length && '--no-verify'.startsWith(arg);
 }
 
+const CONFIG_READ_OPTIONS = new Set(['--get', '--get-all', '--local', '--global', '--system', '--worktree', '--show-origin', '--show-scope', '-z', '--null']);
+
+// `git config [--get] core.hooksPath` only prints the setting: the key alone, no value after it.
+function readsHooksPath(words: readonly string[], subcommand: string | undefined, args: readonly string[]): boolean {
+  if (subcommand !== 'config' || words.filter(word => /core\.hookspath/i.test(word)).length !== 1) return false;
+  const options = args.filter(arg => arg.startsWith('-'));
+  const named = args.filter(arg => !arg.startsWith('-'));
+  const keys = named[0] === 'get' ? named.slice(1) : named;
+  return options.every(option => CONFIG_READ_OPTIONS.has(option)) && keys.length === 1 && /^core\.hookspath$/i.test(keys[0] ?? '');
+}
+
 function skipsHooks(
   words: readonly string[],
   subcommand: string | undefined,
   args: readonly string[],
 ): boolean {
-  if (words.some(word => /^core\.hookspath/i.test(word))) return true;
+  if (words.some(word => /^core\.hookspath/i.test(word))) return !readsHooksPath(words, subcommand, args);
   if (!isHookRun(subcommand)) return false;
   const flags = args.filter((arg, i) => !COMMIT_OPTIONS_WITH_VALUE.has(args[i - 1] ?? ''));
   if (flags.some(isNoVerify)) return true;
@@ -366,6 +379,17 @@ function protectedFinding(file: string): Finding {
   };
 }
 
+// A `for` line runs nothing itself: the files it names are only touched by the loop's body.
+// They count as read when every command in the body only reads; any other loop stays strict.
+function isReadingLoop(segments: readonly Segment[], index: number): boolean {
+  const loop = segments[index];
+  if (loop?.words[0] !== 'for' || loop.redirects.length > 0) return false;
+  const end = segments.findIndex((segment, i) => i > index && segment.words[0] === 'done');
+  if (end === -1) return false;
+  const body = segments.slice(index + 1, end);
+  return body.length > 0 && body.every(segment => onlyReads(stripPrefixes(segment.words), segment));
+}
+
 export function checkCommand(
   command: string,
   cwd: string,
@@ -378,11 +402,14 @@ export function checkCommand(
     return [deny('Cannot tell what this command runs: brace expansion with git or gh.')];
   }
 
-  for (const segment of splitSegments(command)) {
+  const segments = splitSegments(command);
+  for (const [index, segment] of segments.entries()) {
     if (assignments(segment.words, variables)) continue;
     const words = stripPrefixes(segment.words);
     const segmentVars = segmentVariables(segment.words, variables);
-    const written = protectedWrite(segment, words, dir ?? cwd, variables, context.protectedPaths);
+    const written = isReadingLoop(segments, index)
+      ? undefined
+      : protectedWrite(segment, words, dir ?? cwd, variables, context.protectedPaths);
     if (written !== undefined) findings.push(protectedFinding(written));
     if (words.length === 0) continue;
     if (runsUnseenArguments(segment.words, words)) {

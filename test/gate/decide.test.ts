@@ -49,6 +49,10 @@ describe('decide: commands that stay automatic', () => {
     'git commit -m "docs: never git push origin main"',
     'echo "gh pr merge is blocked"',
     'pnpm test && git push origin feat/ABC-1-thing',
+    'git config core.hooksPath',
+    'git config --get core.hooksPath',
+    'git config --local --get core.hookspath',
+    'git config get core.hooksPath',
   ])('allows: %s', command => {
     expect(decide(bash(command), context)).toEqual({ allowed: true });
   });
@@ -142,6 +146,10 @@ describe('decide: commands that are never allowed', () => {
     ['git push --no-verify origin feat/ABC-1-thing', 'Skipping git hooks'],
     ['git -c core.hooksPath=/dev/null commit -m "x"', 'Skipping git hooks'],
     ['git config core.hooksPath /dev/null', 'Skipping git hooks'],
+    ['git config --unset core.hooksPath', 'Skipping git hooks'],
+    ['git config --file /tmp/c core.hooksPath', 'Skipping git hooks'],
+    ['git config set core.hooksPath /dev/null', 'Skipping git hooks'],
+    ['git -c core.hooksPath=/dev/null config core.hooksPath', 'Skipping git hooks'],
     ['sluis approve ready ABC-1', 'Only the developer approves'],
     ['node dist/sluis.mjs approve ready ABC-1', 'Only the developer approves'],
   ])('denies: %s', (command, reason) => {

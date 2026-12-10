@@ -19,16 +19,11 @@ function aerospace(args: string[]): string {
   }
 }
 
-function windowIds(workspace: string): string[] {
-  return aerospace(['list-windows', '--workspace', workspace, '--format', '%{window-id}'])
-    .split('\n')
-    .map(line => line.trim())
-    .filter(line => line !== '');
-}
-
 const text = (value: unknown): string => (typeof value === 'string' || typeof value === 'number' ? String(value) : '');
 
-export function parseWindows(json: string): AppWindow[] {
+// The hub's own app has windows too (its bar sits on the workspace you are on). They are
+// never a tab's windows: not listed, not counted, not closed with the tab.
+export function parseWindows(json: string, ownApp?: string): AppWindow[] {
   const parsed: unknown = JSON.parse(json);
   if (!Array.isArray(parsed)) return [];
   return parsed.flatMap((entry: unknown) => {
@@ -37,11 +32,22 @@ export function parseWindows(json: string): AppWindow[] {
     const id = text(row['window-id']);
     const workspace = text(row.workspace);
     if (id === '' || workspace === '') return [];
-    return [{ id, workspace, app: text(row['app-name']), title: text(row['window-title']) }];
+    const app = text(row['app-name']);
+    if (ownApp !== undefined && app === ownApp) return [];
+    return [{ id, workspace, app, title: text(row['window-title']) }];
   });
 }
 
-export function createAerospace(): WindowManager {
+export function idsOn(windows: readonly AppWindow[], workspace: string): string[] {
+  return windows.filter(window => window.workspace === workspace).map(window => window.id);
+}
+
+export function createAerospace(ownApp?: string): WindowManager {
+  const windows = (): AppWindow[] =>
+    parseWindows(
+      aerospace(['list-windows', '--all', '--json', '--format', '%{window-id} %{workspace} %{app-name} %{window-title}']),
+      ownApp,
+    );
   return {
     focusWorkspace: name => {
       aerospace(['workspace', name]);
@@ -49,10 +55,7 @@ export function createAerospace(): WindowManager {
     focusWindow: id => {
       aerospace(['focus', '--window-id', id]);
     },
-    windows: () =>
-      parseWindows(
-        aerospace(['list-windows', '--all', '--json', '--format', '%{window-id} %{workspace} %{app-name} %{window-title}']),
-      ),
+    windows,
     moveWindow: (id, workspace) => {
       aerospace(['move-node-to-workspace', '--window-id', id, workspace]);
     },
@@ -63,9 +66,9 @@ export function createAerospace(): WindowManager {
         .split('\n')
         .map(line => line.trim())
         .filter(line => line !== ''),
-    windowCount: name => windowIds(name).length,
+    windowCount: name => idsOn(windows(), name).length,
     closeWorkspace: name => {
-      const ids = windowIds(name);
+      const ids = idsOn(windows(), name);
       for (const id of ids) aerospace(['close', '--window-id', id]);
       return ids.length;
     },

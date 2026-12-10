@@ -39,6 +39,9 @@ const FLOWS: Record<string, (config: HubConfig['flow']) => FlowProvider> = {
   plugin: createPluginFlow,
 };
 
+// The menu bar app's name in AeroSpace's window list.
+const OWN_APP = 'Sluis';
+
 export function createHub(config: HubConfig): Hub {
   const createFlow = FLOWS[config.flow.adapter];
   if (createFlow === undefined) {
@@ -49,7 +52,7 @@ export function createHub(config: HubConfig): Hub {
   return {
     config,
     flow: createFlow(config.flow),
-    windows: createAerospace(),
+    windows: createAerospace(OWN_APP),
     terminal: createIterm(),
     browser: config.browserApp === 'Dia' ? createDiaBrowser(config.browserProfile) : createAppBrowser(config.browserApp),
     tabs: createFileTabStore(path.join(config.stateDir, 'tabs.json')),

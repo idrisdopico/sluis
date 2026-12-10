@@ -13,6 +13,8 @@ import { watchAsks } from './ask-window';
 import { parseBattery } from './battery';
 import type { Battery } from './battery';
 import { loadBarShown, saveBarShown } from './bar-setting';
+import { barYield } from './bar-yield';
+import type { Yield } from './bar-yield';
 import { SCREENS_SCRIPT, barPlacement, barWindowOptions, parseScreens } from './bar-window';
 import type { BarPlacement, ScreenArea } from './bar-window';
 import { tabsToClose } from './close-after-move';
@@ -33,6 +35,7 @@ const SHORTCUT_LABEL = '⌃⌘Space';
 const REFRESH_MS = 3000;
 const FOCUS_MS = 500;
 const BATTERY_MS = 60000;
+const POINTER_MS = 100;
 const TICKET = /^[A-Za-z][A-Za-z0-9]+-\d+$/;
 const FALLBACK_PATH = '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin';
 
@@ -210,6 +213,7 @@ async function watchFocus(): Promise<void> {
 // The bar: one window at the top of the main screen, never focused. AeroSpace gives it a
 // workspace once it is clicked and parks it in a corner on every other one, so it moves along.
 let bar: BrowserWindow | undefined;
+let quitting = false;
 let barLoaded: Promise<void> = Promise.resolve();
 let barPlace: BarPlacement | undefined;
 let barMonitor = '';
@@ -275,8 +279,13 @@ async function showBar(): Promise<void> {
   window.setAlwaysOnTop(true, 'screen-saver');
   window.setVisibleOnAllWorkspaces(true);
   bar = window;
+  yielding = { hidden: false };
+  // Closed by something else (a close command, cmd+W): it comes back. hideBar clears `bar` first.
   window.on('closed', () => {
-    if (bar === window) bar = undefined;
+    if (bar !== window) return;
+    bar = undefined;
+    barHere = undefined;
+    if (!quitting) void showBar();
   });
   barLoaded = window.loadFile(path.join(__dirname, 'renderer', 'bar.html'));
   await barLoaded;
@@ -286,9 +295,26 @@ async function showBar(): Promise<void> {
 }
 
 function hideBar(): void {
-  live(bar)?.destroy();
+  const window = live(bar);
   bar = undefined;
   barHere = undefined;
+  window?.destroy();
+}
+
+let yielding: Yield = { hidden: false };
+
+function yieldBar(): void {
+  const window = live(bar);
+  if (window === undefined || barPlace === undefined) return;
+  const point = screen.getCursorScreenPoint();
+  const { x, y, width, height } = screen.getPrimaryDisplay().bounds;
+  const onScreen = point.x >= x && point.x < x + width && point.y >= y && point.y < y + height;
+  const next = barYield(yielding, onScreen ? point.y - y : undefined, Date.now());
+  if (next.hidden !== yielding.hidden) {
+    if (next.hidden) window.hide();
+    else window.showInactive();
+  }
+  yielding = next;
 }
 
 function readBattery(): void {
@@ -401,9 +427,12 @@ async function afterFailedOpen(ticket: string): Promise<void> {
 }
 
 ipcMain.handle('tabs', () => readTabs());
-ipcMain.handle('open', async (_event, value: unknown): Promise<CliResult> => {
+ipcMain.handle('open', async (event, value: unknown): Promise<CliResult> => {
   const ticket = ticketArg(value);
   if (ticket === undefined) return { ok: false, message: 'Not a ticket key.' };
+  // From the bar while the panel is open: the panel keeps the focus (the bar never takes it)
+  // and, being a window on the workspace you leave, pulls you back there after the switch.
+  if (event.sender === live(bar)?.webContents) panel?.hide();
   const result = await runCli(['open', ticket]);
   if (result.ok) panel?.hide();
   else await afterFailedOpen(ticket);
@@ -469,6 +498,9 @@ if (!smoke && !app.requestSingleInstanceLock()) {
   app.on('second-instance', () => void showPanel());
   app.on('activate', () => void showPanel());
   app.on('window-all-closed', () => undefined);
+  app.on('before-quit', () => {
+    quitting = true;
+  });
   app.on('will-quit', () => globalShortcut.unregisterAll());
 
   void app.whenReady().then(() => {
@@ -487,6 +519,7 @@ if (!smoke && !app.requestSingleInstanceLock()) {
     setInterval(() => void watchFocus(), FOCUS_MS);
     if (loadBarShown(barFile())) void showBar();
     readBattery();
+    setInterval(yieldBar, POINTER_MS);
     setInterval(readBattery, BATTERY_MS);
     const replaceBar = (): void => void readScreens().then(placeBar);
     screen.on('display-added', replaceBar);

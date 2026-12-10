@@ -388,6 +388,8 @@ Covered by tests:
 - `test/hub/bar-window.test.ts`: placement from the screen sizes, and window options.
 - `test/hub/visible-workspaces.test.ts`: the workspace on the bar's screen, not the focused one.
 - `test/hub/battery.test.ts`, `test/hub/bar-setting.test.ts`, `test/hub/live-window.test.ts`.
+- `test/hub/bar-yield.test.ts`: the bar steps aside for the system menu bar.
+- `test/hub/aerospace.test.ts`: the app's own windows are no tab's windows.
 - `test/hub/aerospace-calls.test.ts`: one AeroSpace command at a time, and no waiting call in `app/`.
 - The smoke run: the page draws the tabs it is sent, and its clock runs.
 
@@ -409,10 +411,10 @@ The checks below are for the installed app. Status is one of: **pass** (with the
 | -- | -- | -------- | ------ |
 | B6 | Click `ABC-1` in the bar | You are on `ABC-1`; the bar is there at once, with that tab's title | pass 2026-12-10 |
 | B7 | Press ⌥0, then ⌥1 | The bar is on the new workspace without a visible gap | known limit: gone for up to 0.5 s |
-| B8 | Switch ten times in a row, as fast as the keys go | Each switch takes under 0.2 s; the bar ends in place; no error dialog | not run |
+| B8 | Switch ten times in a row, as fast as the keys go | Each switch takes under 0.2 s; the bar ends in place; no error dialog | pass 2026-12-10 (0.03 to 0.06 s each) |
 | B9 | Time a switch with the bar managed by AeroSpace, then with Sluis quit | Within 0.05 s of each other | pass 2026-12-10 (0.08 s against 0.09 s) |
 | B10 | Put an app in native full screen | Decide what must hold; today unknown | not run |
-| B11 | Run `aerospace reload-config`, then switch | The bar still follows | not run |
+| B11 | Run `aerospace reload-config`, then switch | The bar still follows | pass 2026-12-10 |
 
 #### The bar among a tab's windows
 
@@ -420,11 +422,11 @@ AeroSpace lists the bar as a window on the workspace you are on. The hub reads t
 
 | Id | Do | Expected | Status |
 | -- | -- | -------- | ------ |
-| B12 | On `ABC-1`, close the tab from the panel (⌘⌫) | The tab's windows close; the bar stays | suspected: `closeWorkspace` closes every window there |
-| B13 | On `ABC-1`, open the panel | The tab's app chips show no "Sluis" | suspected |
-| B14 | Close every window of `ABC-1` by hand while on it, then open it again | A fresh tab opens: the old one was dropped | suspected: the bar counts as a window |
-| B15 | Close a tab and read the message | The window count leaves the bar out | suspected |
-| B16 | Open a new tab from the panel | The terminal and the page land on the new workspace; the bar follows | not run |
+| B12 | On `ABC-1`, close the tab from the panel (⌘⌫) | The tab's windows close; the bar stays | pass 2026-12-10, was a bug: the bar closed with the tab |
+| B13 | On `ABC-1`, open the panel | The tab's app chips show no "Sluis" | pass 2026-12-10, was a bug |
+| B14 | Close every window of `ABC-1` by hand while on it, then open it again | A fresh tab opens: the old one was dropped | tests only (`test/hub/aerospace.test.ts`) |
+| B15 | Close a tab and read the message | The window count leaves the bar out | pass 2026-12-10, was a bug: it counted the bar |
+| B16 | Open a new tab from the panel | The terminal and the page land on the new workspace; the bar follows | pass 2026-12-10 |
 
 #### What the bar shows
 
@@ -442,17 +444,17 @@ AeroSpace lists the bar as a window on the workspace you are on. The hub reads t
 | Id | Do | Expected | Status |
 | -- | -- | -------- | ------ |
 | B23 | Click a tab you are not on | A switch; no new terminal; the window you worked in keeps no stray focus ring | pass 2026-12-10 (switch only) |
-| B24 | Click the tab you are on | Nothing happens | not run |
-| B25 | Click the note right of the notch | A switch to that tab | not run |
+| B24 | Click the tab you are on | Nothing happens | pass 2026-12-10 |
+| B25 | Click the note right of the notch | A switch to that tab | pass 2026-12-10 |
 | B26 | Click the Sluis icon, +, and "+N" | The panel opens each time | pass 2026-12-10 (icon only) |
-| B27 | Click a tab while the panel is open | The panel closes and you switch | not run |
+| B27 | Click a tab while the panel is open | The panel closes and you switch | pass 2026-12-10, was a bug: the panel stayed and pulled you back; no automated test |
 | B28 | Click a tab while another tab is opening (overlay on screen) | Decide what must hold; today unknown | not run |
 
 #### Clock and battery
 
 | Id | Do | Expected | Status |
 | -- | -- | -------- | ------ |
-| B29 | Watch a minute pass | The time changes within 10 s of the minute | not run |
+| B29 | Watch a minute pass | The time changes within 10 s of the minute | pass 2026-12-10 (matched the system time) |
 | B30 | Unplug the charger | The bolt goes within 60 s | not run |
 | B31 | Close the lid for a minute, open it | The time is right at once; the bar is in place | not run |
 
@@ -460,7 +462,7 @@ AeroSpace lists the bar as a window on the workspace you are on. The hub reads t
 
 | Id | Do | Expected | Status |
 | -- | -- | -------- | ------ |
-| B32 | Move the pointer to the top edge | The system menu bar shows over the bar and can be used, the Sluis tray menu included | suspected: the bar's window level is above the menu bar |
+| B32 | Move the pointer to the top edge | Rest the pointer on the edge for half a second: the bar steps aside and the system menu bar can be used. Move 60 px down: the bar is back. A quick touch of the edge keeps the bar | pass 2026-12-10, was a bug: the bar covered the menu bar |
 | B33 | Get a notification banner | The banner is readable and not under the bar | not run |
 | B34 | Open Mission Control | The bar does not show as a window to pick | not run |
 
@@ -471,13 +473,15 @@ AeroSpace lists the bar as a window on the workspace you are on. The hub reads t
 | B35 | Quit the app | It is gone within 2 s, without an error dialog | pass 2026-12-10 |
 | B36 | Run `pnpm app:install` while the app runs | A new process; the old one is gone | pass 2026-12-10 |
 | B37 | Leave the app running for a working day | No error dialog; AeroSpace's idle CPU is what it is with Sluis quit | not run; 10 to 16 % seen with Sluis, no baseline yet |
+| B38 | Close the bar's window with `aerospace close --window-id <id>` | A new bar shows within 3 s | pass 2026-12-10 |
+| B39 | Let the Mac sleep, then wake it | Every window is still on the workspace it was on | failed once 2026-12-10: every window of main was on a tab's workspace after a wake; cause not found, not shown to be Sluis |
 
 #### Tests to add, most valuable first
 
-1. **The hub leaves the app's own windows out** (B12 to B15). In `test/hub/hub.test.ts`, put a window of the app on the tab's workspace: closing the tab leaves it open, the tab's window list and count leave it out, and a tab with only that window is dropped. The fake needs the window first (contributing rule 2).
+1. **Done 2026-12-10:** the AeroSpace adapter leaves the app's own windows out (B12 to B15), tested in `test/hub/aerospace.test.ts`.
 2. **A live check as a script** (B8, B9, B35). It switches ten times, times each switch, and fails above 0.2 s or when the bar is off screen at the end. It takes the screen for about 20 s, so it is not part of `pnpm check`.
 3. **More in the smoke run** (B20, B23, B25). Send ten tabs and read the "+N" chip; send the notch layout and read the note; click a tab and read which ticket the page asked to open.
-4. **The window level** (B32). A test on the level the bar is given, once the manual check has decided which level lets the system menu bar through.
+4. **A tab click with the panel open** (B27). Only the real app shows it: the fix is one line in `app/main.ts` without a test.
 5. **Wide letters in the width estimate** (B20). A model test with a ticket key of wide letters, compared with a measured width.
 
 ## Where the test fake differs from the real systems

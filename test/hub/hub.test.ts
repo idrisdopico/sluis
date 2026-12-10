@@ -91,7 +91,10 @@ function fakeHub(
       createdTicket: () => undefined,
     },
     windows: {
-      focusWorkspace: name => calls.focused.push(name),
+      focusWorkspace: name => {
+        calls.focused.push(name);
+        focusedWorkspace = name;
+      },
       focusWindow: id => {
         calls.focusedWindows.push(id);
         focusedWindow = id;
@@ -117,12 +120,14 @@ function fakeHub(
         if (failTerminal) throw new Error('iTerm did not answer');
         calls.terminals.push(launch);
         windows = [...windows, { id: `t-${calls.terminals.length}`, workspace: newWindowsLand ?? calls.focused.at(-1) ?? 'main', app: 'iTerm2', title: launch.title }];
+        focusedWorkspace = newWindowsLand ?? focusedWorkspace;
       },
     },
     browser: {
       openWindow: url => {
         calls.browsers.push(url);
         windows = [...windows, { id: `b-${calls.browsers.length}`, workspace: newWindowsLand ?? calls.focused.at(-1) ?? 'main', app: 'Browser', title: url }];
+        focusedWorkspace = newWindowsLand ?? focusedWorkspace;
       },
     },
     tabs: createFileTabStore(path.join(stateDir, 'tabs.json')),
@@ -596,9 +601,17 @@ describe('a session without a ticket', () => {
     expect(calls.terminals[0]).toMatchObject({ dir: '/repo', command: 'agent --model opus' });
     expect(calls.fetched).toBe(0);
     expect(calls.browsers).toEqual([]);
-    expect(listTabs(hub).map(tab => [tab.task.ticket, tab.title, tab.detail])).toEqual([
-      ['SESSION-1', 'Session', 'Your own session, no ticket'],
+    expect(listTabs(hub).map(tab => [tab.task.ticket, tab.title, tab.status, tab.detail])).toEqual([
+      ['SESSION-1', 'Session', 'waiting', 'Ready for your first message'],
     ]);
+  });
+
+  it('shows a session as working once you sent it something', () => {
+    const { hub } = fakeHub('new', false);
+    openSession(hub, '');
+    recordSessionEvent(hub, contextOf('SESSION-1'), 'working');
+
+    expect(listTabs(hub).map(tab => [tab.status, tab.detail])).toEqual([['working', 'Your own session, no ticket']]);
   });
 
   it('sends what you typed as the first message, and never turns into a ticket', () => {
@@ -641,6 +654,14 @@ describe('opening and closing safely', () => {
     openTab(hub, 'ABC-1');
 
     expect(calls.moved).toEqual(['t-1>ABC-1', 'b-1>ABC-1']);
+  });
+
+  it('brings focus back to a new tab when its windows pulled it to another workspace', () => {
+    const { hub } = fakeHub('planned', true, false, { windowCount: 0, newWindowsLand: 'ABC-2' });
+
+    openTab(hub, 'ABC-1');
+
+    expect(hub.windows.focusedWorkspace()).toBe('ABC-1');
   });
 
   it('switches to a tab whose terminal strayed to another workspace, instead of starting it again', () => {

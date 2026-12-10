@@ -170,7 +170,7 @@ function rowNode(row: Row, isSelected: boolean): HTMLLIElement {
     line.append(element('span', 'key', tab.task.ticket), element('span', 'title', tab.title));
     main.append(line, element('div', 'detail', `${LABEL[tab.status]} · ${tab.detail}`));
     if (tab.windows.length > 0) main.append(appChips(tab.windows));
-    side.append(stageBar(tab.task.stageIndex));
+    if (tab.draft !== 'session') side.append(stageBar(tab.task.stageIndex));
     if (row.position <= 9) side.append(element('span', 'hint', `⌥${row.position}`));
   }
   item.append(main, side);
@@ -344,6 +344,15 @@ query.addEventListener('input', () => {
   render();
 });
 document.addEventListener('keydown', onKey);
+list.addEventListener('click', event => {
+  const row = event.target instanceof Element ? event.target.closest('li.row') : null;
+  const index = row === null ? -1 : [...list.children].indexOf(row);
+  if (index === -1 || opening) return;
+  selected = index;
+  confirm = undefined;
+  render();
+  void openSelected();
+});
 sluis.onTabs(next => {
   tabs = next;
   if (startOnCurrent) selected = startRow(rows(), here);

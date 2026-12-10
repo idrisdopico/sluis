@@ -386,14 +386,17 @@ const SETTLE_TRIES = 10;
 const SETTLE_MS = 200;
 
 // A new window lands on whichever workspace has focus when it appears, which is not always
-// the tab's: a focus change during the open would leave the tab looking empty.
+// the tab's: a focus change during the open would leave the tab looking empty. An app that
+// activates shows its last window first, which takes focus to that window's workspace.
 function openOnWorkspace(hub: Hub, app: string, workspace: string, open: () => void): void {
   const before = new Set(hub.windows.windows().map(window => window.id));
+  const wasHere = hub.windows.focusedWorkspace() === workspace;
   open();
   for (let attempt = 0; attempt < SETTLE_TRIES; attempt += 1) {
     const fresh = hub.windows.windows().filter(window => window.app === app && !before.has(window.id));
     if (fresh.length > 0) {
       fresh.filter(window => window.workspace !== workspace).forEach(window => hub.windows.moveWindow(window.id, workspace));
+      if (wasHere && hub.windows.focusedWorkspace() !== workspace) hub.windows.focusWorkspace(workspace);
       return;
     }
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, SETTLE_MS);

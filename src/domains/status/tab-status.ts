@@ -52,18 +52,17 @@ export function closeWarnings(view: TabView, pendingWork: readonly string[], now
   ];
 }
 
-function draftDetail(tab: Tab, { status, detail }: { status: TabStatus; detail: string }): { detail?: string } {
-  if (tab.draft === 'idea' && detail === 'Planning') return { detail: 'Planning your idea' };
-  if (tab.draft === 'session' && status === 'working') return { detail: 'Your own session, no ticket' };
-  return {};
+// A session's agent reports nothing before its first message, so no report means it waits for one.
+function draftStatus(tab: Tab, view: { status: TabStatus; detail: string }): { status: TabStatus; detail: string } {
+  if (tab.draft === 'idea' && view.detail === 'Planning') return { ...view, detail: 'Planning your idea' };
+  if (tab.draft === 'session' && tab.session === undefined) return { status: 'waiting', detail: 'Ready for your first message' };
+  if (tab.draft === 'session' && view.status === 'working') return { ...view, detail: 'Your own session, no ticket' };
+  return view;
 }
 
 export function viewTabs(tabs: readonly Tab[]): TabView[] {
   return tabs
-    .map(tab => {
-      const status = statusOf(tab.task, tab.session);
-      return { ...tab, ...status, ...draftDetail(tab, status) };
-    })
+    .map(tab => ({ ...tab, ...draftStatus(tab, statusOf(tab.task, tab.session)) }))
     .sort(
       (a, b) =>
         ORDER[a.status] - ORDER[b.status] ||

@@ -55,6 +55,8 @@ function fakeHub(
     focusedWorkspace = undefined as string | undefined,
     focusedWindow = undefined as string | undefined,
     newWindowsLand = undefined as string | undefined,
+    stuckWindows = [] as string[],
+    windowsAppear = true,
   } = {},
 ) {
   if (windows !== undefined) machine.windows = windows;
@@ -63,6 +65,7 @@ function fakeHub(
   // A new window lands on the workspace that has focus, unless starting the app took focus
   // to another one first (`newWindowsLand`).
   const appear = (prefix: string, app: string, title: string) => {
+    if (!windowsAppear) return;
     const number = (machine.opened[prefix] ?? 0) + 1;
     machine.opened[prefix] = number;
     machine.focusedWorkspace = newWindowsLand ?? machine.focusedWorkspace;
@@ -77,6 +80,7 @@ function fakeHub(
     focusedWindows: [] as string[],
     moved: [] as string[],
     worktrees: [] as string[],
+    waits: 0,
   };
   const hub: Hub = {
     config: {
@@ -128,7 +132,7 @@ function fakeHub(
       closeWorkspace: name => {
         calls.closedWorkspaces.push(name);
         const closed = machine.windows.filter(window => window.workspace === name).length;
-        machine.windows = machine.windows.filter(window => window.workspace !== name);
+        machine.windows = machine.windows.filter(window => window.workspace !== name || stuckWindows.includes(window.id));
         return closed;
       },
     },
@@ -147,6 +151,9 @@ function fakeHub(
       },
     },
     tabs: createFileTabStore(path.join(stateDir, 'tabs.json')),
+    wait: () => {
+      calls.waits += 1;
+    },
     repository: {
       currentBranch: () => undefined,
       topLevel: () => undefined,
@@ -604,6 +611,17 @@ describe('opening a tab from an idea', () => {
     expect(context).not.toContain('Stage now');
   });
 
+  it('tells the agent about the ticket once the draft has one', () => {
+    const { hub } = fakeHub('new', false);
+    openIdea(hub, 'Dark mode');
+    adoptTicket(hub, draftContext('NEW-1'), { ticket: 'ABC-7', url: 'https://tracker/browse/ABC-7' });
+
+    const context = sessionContext(hub, draftContext('NEW-1')) ?? '';
+    expect(context).toContain('ABC-7');
+    expect(context).toContain('https://tracker/browse/ABC-7');
+    expect(context).not.toContain('no ticket exists yet');
+  });
+
   it('still knows the terminal after the draft became a ticket', () => {
     const { hub } = fakeHub('new', false);
     openIdea(hub, 'Dark mode');
@@ -700,6 +718,17 @@ describe('opening and closing safely', () => {
     openTab(hub, 'ABC-1');
 
     expect(hub.windows.focusedWorkspace()).toBe('ABC-1');
+  });
+
+  it('starts a reopened tab without the status of the one whose windows were closed by hand', () => {
+    const first = fakeHub('planned', true).hub;
+    openTab(first, 'ABC-1');
+    recordSessionEvent(first, contextOf('ABC-1'), 'stopped');
+    const { hub } = fakeHub('planned', true, false, { windows: [] });
+
+    openTab(hub, 'ABC-1');
+
+    expect(listTabs(hub)[0]?.session).toBeUndefined();
   });
 
   it('knows a strayed terminal by the window it opened, whatever its title became', () => {
@@ -812,9 +841,10 @@ describe('opening and closing safely', () => {
     const { hub, calls } = fakeHub('planned', true);
     openTab(hub, 'ABC-1');
     const order: string[] = [];
+    const closeWorkspace = hub.windows.closeWorkspace;
     hub.windows.closeWorkspace = name => {
       order.push(`close ${name}`);
-      return 2;
+      return closeWorkspace(name);
     };
     hub.windows.focusWorkspace = name => order.push(`focus ${name}`);
 
@@ -822,6 +852,31 @@ describe('opening and closing safely', () => {
 
     expect(order).toEqual(['close ABC-1', 'focus main']);
     expect(calls.focused).toEqual(['ABC-1']);
+  });
+
+  it('keeps the tab when a window refuses to close, and says so', () => {
+    openTab(fakeHub('planned', true).hub, 'ABC-1');
+    const { hub, calls } = fakeHub('planned', true, false, { stuckWindows: ['t-1'] });
+
+    expect(() => closeTab(hub, 'ABC-1')).toThrow('ABC-1 still has 1 window open, so its tab is kept. Close it by hand, then close the tab again.');
+    expect(hub.tabs.list().map(tab => tab.ticket)).toEqual(['ABC-1']);
+    expect(calls.waits).toBeGreaterThan(0);
+  });
+
+  it('closes a session without talking about a worktree or a branch', () => {
+    const { hub } = fakeHub('new', false);
+    openSession(hub, '');
+
+    expect(closeTab(hub, 'SESSION-1')).toBe('Closed SESSION-1: 1 window, back on main.');
+  });
+
+  it('gives up on a window that never appears, without waiting for real', () => {
+    const { hub, calls } = fakeHub('planned', true, false, { windowsAppear: false });
+
+    openTab(hub, 'ABC-1');
+
+    expect(calls.waits).toBe(20);
+    expect(hub.tabs.list()[0]?.terminalId).toBeUndefined();
   });
 
   it('keeps the tab when closing its windows fails', () => {

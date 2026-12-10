@@ -3,11 +3,19 @@ import fs from 'node:fs';
 
 import type { Repository } from '../../../ports/repository';
 
+const TIMEOUT_MS = 30000;
+
 function git(dir: string, args: string[]): string {
-  return execFileSync('git', ['-C', dir, ...args], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'ignore'],
-  }).trim();
+  try {
+    return execFileSync('git', ['-C', dir, ...args], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: TIMEOUT_MS,
+    }).trim();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ETIMEDOUT') throw error;
+    throw new Error(`git ${args[0] ?? ''} did not finish within ${TIMEOUT_MS / 1000} seconds in ${dir}.`);
+  }
 }
 
 function plural(count: number, word: string): string {

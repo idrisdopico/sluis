@@ -2,6 +2,8 @@ import { execFileSync } from 'node:child_process';
 
 import type { Terminal, TerminalLaunch } from '../../../ports/terminal';
 
+const TIMEOUT_MS = 20000;
+
 const SCRIPT = `
 on run argv
   tell application "iTerm"
@@ -28,9 +30,15 @@ export function createIterm(): Terminal {
   return {
     appName: 'iTerm2',
     openWindow: launch => {
-      execFileSync('osascript', ['-e', SCRIPT, launch.title, shellLine(launch)], {
-        stdio: ['ignore', 'ignore', 'pipe'],
-      });
+      try {
+        execFileSync('osascript', ['-e', SCRIPT, launch.title, shellLine(launch)], {
+          stdio: ['ignore', 'ignore', 'pipe'],
+          timeout: TIMEOUT_MS,
+        });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ETIMEDOUT') throw error;
+        throw new Error(`iTerm did not open a window within ${TIMEOUT_MS / 1000} seconds. Check that it is not waiting on a dialog.`);
+      }
     },
   };
 }

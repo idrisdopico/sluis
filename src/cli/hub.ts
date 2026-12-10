@@ -31,6 +31,8 @@ export type Hub = {
   browser: Browser;
   tabs: TabStore;
   repository: Repository;
+  // Blocks for that long; a test passes one that returns at once.
+  wait: (ms: number) => void;
 };
 
 const FLOWS: Record<string, (config: HubConfig['flow']) => FlowProvider> = {
@@ -52,6 +54,9 @@ export function createHub(config: HubConfig): Hub {
     browser: config.browserApp === 'Dia' ? createDiaBrowser(config.browserProfile) : createAppBrowser(config.browserApp),
     tabs: createFileTabStore(path.join(config.stateDir, 'tabs.json')),
     repository: createGitRepository(),
+    wait: ms => {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+    },
   };
 }
 
@@ -293,12 +298,18 @@ function gatherTerminals(hub: Hub, tab: StoredTab): number {
   return strays.length;
 }
 
+// Every way a tab ends comes through here, so nothing of it is read by a later tab of that name.
+function forgetTab(hub: Hub, ticket: string): void {
+  hub.tabs.remove(ticket);
+  fs.rmSync(sessionFile(hub, ticket), { force: true });
+}
+
 function liveTab(hub: Hub, ticket: string): StoredTab | undefined {
   const tab = hub.tabs.list().find(stored => stored.ticket === ticket);
   if (tab === undefined) return undefined;
   const gathered = gatherTerminals(hub, tab);
   if (gathered > 0 || hub.windows.windowCount(tab.workspace) > 0) return tab;
-  hub.tabs.remove(ticket);
+  forgetTab(hub, ticket);
   return undefined;
 }
 
@@ -410,7 +421,7 @@ function openOnWorkspace(hub: Hub, app: string, workspace: string, open: () => v
       if (wasHere && hub.windows.focusedWorkspace() !== workspace) hub.windows.focusWorkspace(workspace);
       return fresh.map(window => window.id);
     }
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, SETTLE_MS);
+    hub.wait(SETTLE_MS);
   }
   return [];
 }
@@ -581,8 +592,7 @@ export function adoptTicket(hub: Hub, contextFile: string, created: { ticket: st
   } catch {
     // The idea stays the title until the tracker answers.
   }
-  hub.tabs.remove(draft.ticket);
-  hub.tabs.save({
+  const adopted: StoredTab = {
     ticket: created.ticket,
     title,
     url: created.url,
@@ -591,7 +601,11 @@ export function adoptTicket(hub: Hub, contextFile: string, created: { ticket: st
     openedAt: draft.openedAt,
     contextId: draft.ticket,
     ...(draft.terminalId !== undefined ? { terminalId: draft.terminalId } : {}),
-  });
+  };
+  hub.tabs.remove(draft.ticket);
+  hub.tabs.save(adopted);
+  // The agent's hooks keep naming the draft's file, so that file now describes the ticket.
+  fs.writeFileSync(path.join(hub.config.stateDir, 'context', `${draft.ticket}.md`), contextLines(hub, adopted).join('\n'));
   const session = sessionFile(hub, draft.ticket);
   if (fs.existsSync(session)) fs.renameSync(session, sessionFile(hub, created.ticket));
   if (wasHere) hub.windows.focusWorkspace(created.ticket);
@@ -667,13 +681,28 @@ export function closeChecks(hub: Hub, ticket: string, now = Date.now()): string[
   return view !== undefined ? closeWarnings(view, pendingWork, now) : [];
 }
 
+// A window takes a moment to go, and one that asks to confirm does not go at all.
+function windowsLeft(hub: Hub, workspace: string): number {
+  for (let attempt = 0; attempt < SETTLE_TRIES; attempt += 1) {
+    if (hub.windows.windowCount(workspace) === 0) return 0;
+    hub.wait(SETTLE_MS);
+  }
+  return hub.windows.windowCount(workspace);
+}
+
 export function closeTab(hub: Hub, ticket: string): string {
   const tab = hub.tabs.list().find(stored => stored.ticket === ticket);
   if (tab === undefined) throw new Error(`${ticket} has no tab.`);
   const closed = hub.windows.closeWorkspace(tab.workspace);
+  const left = windowsLeft(hub, tab.workspace);
+  if (left > 0) {
+    throw new Error(
+      `${ticket} still has ${left} window${left === 1 ? '' : 's'} open, so its tab is kept. Close ${left === 1 ? 'it' : 'them'} by hand, then close the tab again.`,
+    );
+  }
   // Last: closing a window makes macOS focus another window of that app, wherever it is.
   hub.windows.focusWorkspace(MAIN_WORKSPACE);
-  hub.tabs.remove(ticket);
-  fs.rmSync(sessionFile(hub, ticket), { force: true });
-  return `Closed ${ticket}: ${closed} window${closed === 1 ? '' : 's'}, back on ${MAIN_WORKSPACE}. Its worktree and branch are left as they are.`;
+  forgetTab(hub, ticket);
+  const kept = tab.free === true || tab.idea !== undefined ? '' : ' Its worktree and branch are left as they are.';
+  return `Closed ${ticket}: ${closed} window${closed === 1 ? '' : 's'}, back on ${MAIN_WORKSPACE}.${kept}`;
 }

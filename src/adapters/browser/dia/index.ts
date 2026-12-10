@@ -6,6 +6,8 @@ import type { Browser } from '../../../ports/browser';
 // No `activate`: it would raise Dia's last window, and AeroSpace would follow it to
 // that window's workspace. Switching profile swaps the active tab, so the URL is set
 // only after the switch has settled.
+const TIMEOUT_MS = 20000;
+
 const SCRIPT = `
 on run argv
   tell application "Dia"
@@ -23,7 +25,12 @@ export function createDiaBrowser(profile?: string): Browser {
   return {
     openWindow: url => {
       const args = profile !== undefined ? [url, profile] : [url];
-      execFileSync('osascript', ['-e', SCRIPT, ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
+      try {
+        execFileSync('osascript', ['-e', SCRIPT, ...args], { stdio: ['ignore', 'ignore', 'pipe'], timeout: TIMEOUT_MS });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ETIMEDOUT') throw error;
+        throw new Error(`Dia did not open a window within ${TIMEOUT_MS / 1000} seconds. Check that it is not waiting on a dialog.`);
+      }
     },
   };
 }

@@ -2,15 +2,19 @@ import { execFileSync } from 'node:child_process';
 
 import type { AppWindow, WindowManager } from '../../../ports/windows';
 
+const TIMEOUT_MS = 5000;
+
 function aerospace(args: string[]): string {
   try {
-    return execFileSync('aerospace', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    return execFileSync('aerospace', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: TIMEOUT_MS });
   } catch (error) {
-    const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
+    const { code } = error as NodeJS.ErrnoException;
     throw new Error(
-      missing
+      code === 'ENOENT'
         ? 'AeroSpace is not installed: brew install --cask nikitabobko/tap/aerospace'
-        : `aerospace ${args.join(' ')} failed: ${String(error)}`,
+        : code === 'ETIMEDOUT'
+          ? `AeroSpace did not answer within ${TIMEOUT_MS / 1000} seconds. Check that it is running, then try again.`
+          : `aerospace ${args.join(' ')} failed: ${String(error)}`,
     );
   }
 }

@@ -81,9 +81,12 @@ export function pickWorktree(listing: string, ticket: string): string | undefine
   return undefined;
 }
 
+const TRACKER_TIMEOUT_MS = 30000;
+
 function worktreeFor(mainCheckout: string, ticket: string): string | undefined {
   const listing = execFileSync('git', ['-C', mainCheckout, 'worktree', 'list', '--porcelain'], {
     encoding: 'utf8',
+    timeout: 10000,
   });
   return pickWorktree(listing, ticket);
 }
@@ -135,8 +138,12 @@ export function createPluginFlow({
           cwd: required(mainCheckout, 'flow.mainCheckout'),
           encoding: 'utf8',
           stdio: ['ignore', 'pipe', 'pipe'],
+          timeout: TRACKER_TIMEOUT_MS,
         });
       } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ETIMEDOUT') {
+          throw new Error(`The tracker did not answer within ${TRACKER_TIMEOUT_MS / 1000} seconds. Check your connection, then try again.`);
+        }
         const { stdout, stderr } = error as { stdout?: unknown; stderr?: unknown };
         const reply = [stdout, stderr].map(part => String(part ?? '').trim()).find(part => part !== '');
         throw ticketFetchError(ticket, reply ?? '');

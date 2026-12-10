@@ -15,7 +15,7 @@
     "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm build",
     "build": "esbuild src/cli/hook.ts src/cli/main.ts --bundle --platform=node --format=esm --outdir=dist --out-extension:.js=.mjs --log-level=warning && pnpm build:app",
     "prepare": "git config core.hooksPath .githooks",
-    "build:app": "esbuild app/main.ts app/preload.ts --bundle --platform=node --format=cjs --external:electron --outdir=dist/app --out-extension:.js=.cjs --log-level=warning && esbuild app/renderer/panel.ts app/renderer/overlay.ts --bundle --format=iife --outdir=dist/app/renderer --log-level=warning && cp app/renderer/index.html app/renderer/panel.css app/renderer/overlay.html app/renderer/overlay.css dist/app/renderer/ && cp app/icon/icon-1024.png dist/app/renderer/icon.png && cp app/icon/trayTemplate.png app/icon/trayTemplate@2x.png dist/app/",
+    "build:app": "esbuild app/main.ts app/preload.ts --bundle --platform=node --format=cjs --external:electron --outdir=dist/app --out-extension:.js=.cjs --log-level=warning && esbuild app/renderer/panel.ts app/renderer/overlay.ts app/renderer/ask.ts --bundle --format=iife --outdir=dist/app/renderer --log-level=warning && cp app/renderer/index.html app/renderer/panel.css app/renderer/overlay.html app/renderer/overlay.css app/renderer/ask.html app/renderer/ask.css dist/app/renderer/ && cp app/icon/icon-1024.png dist/app/renderer/icon.png && cp app/icon/trayTemplate.png app/icon/trayTemplate@2x.png dist/app/",
     "app": "pnpm build && electron .",
     "app:install": "sh app/install.sh",
     "smoke:app": "pnpm build && SLUIS_SMOKE=overlay electron ."

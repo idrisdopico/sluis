@@ -13,7 +13,14 @@ export type ToolCall = {
   filePath?: string;
 };
 
+// Gates the developer can answer with a button in the Sluis app instead of a terminal.
+const ASKABLE: readonly Gate[] = ['handoff'];
+
+export type AskOutcome = 'yes' | 'no' | 'timeout';
+
 export type GateContext = CommandContext & {
+  // Undefined when the app is not there to ask; the gate then asks for `sluis approve`.
+  askDeveloper?: (gate: Gate, subject: string, action: string) => AskOutcome | undefined;
   withoutApproval: readonly Gate[];
   now: () => Date;
   findApproval: (gate: Gate, subject: string) => Approval | undefined;
@@ -53,6 +60,16 @@ function blocked(action: string, gate: Gate, subject: string): Decision {
   };
 }
 
+function refused(action: string, answer: Exclude<AskOutcome, 'yes'>): Decision {
+  const what = answer === 'no' ? 'said Not now to' : 'did not answer, in time,';
+  return {
+    allowed: false,
+    reason:
+      `The developer ${what} ${action} in the Sluis window. ` +
+      'Stop, tell them it was not done, and do not try again or look for another way unless they ask.',
+  };
+}
+
 export function decide(call: ToolCall, context: GateContext): Decision {
   const findings = [...fileFindings(call, context), ...bashFindings(call, context)];
   const approvals: Approval[] = [];
@@ -66,6 +83,11 @@ export function decide(call: ToolCall, context: GateContext): Decision {
     if (listed && finding.gate !== 'protectedEdit') continue;
     const approval = context.findApproval(finding.gate, finding.subject);
     if (approval === undefined || !isFresh(approval, context.now())) {
+      const answer = ASKABLE.includes(finding.gate)
+        ? context.askDeveloper?.(finding.gate, finding.subject, finding.action)
+        : undefined;
+      if (answer === 'yes') continue;
+      if (answer !== undefined) return refused(finding.action, answer);
       const decision = blocked(finding.action, finding.gate, finding.subject);
       return listed && !decision.allowed
         ? { allowed: false, reason: `${decision.reason} (protectedEdit is ignored in withoutApproval in ~/.sluis/gate.json.)` }

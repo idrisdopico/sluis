@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 
 import type { TabView } from '../src/domains/status';
 
+import type { AskShown } from './ask-view';
 import type { OpenProgress, SluisBridge } from './bridge';
 
 const bridge: SluisBridge = {
@@ -23,6 +24,10 @@ const bridge: SluisBridge = {
   onOpenProgress: listener => {
     ipcRenderer.on('open-progress', (_event, progress: OpenProgress) => listener(progress));
   },
+  onAsk: listener => {
+    ipcRenderer.on('ask', (_event, shown: AskShown) => listener(shown));
+  },
+  answerAsk: (id, answer) => ipcRenderer.invoke('ask-answer', id, answer),
 };
 
 contextBridge.exposeInMainWorld('sluis', bridge);

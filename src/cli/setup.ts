@@ -3,14 +3,43 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { createFileApprovalStore } from '../adapters/approvals/file';
+import { createFileAsks } from '../adapters/asks/file';
 import { createPluginFlow } from '../adapters/flow/plugin';
 import { createGitRepository } from '../adapters/repository/git';
 import { isGate } from '../domains/gate';
-import type { Approval, Gate, GateContext } from '../domains/gate';
+import type { Approval, AskOutcome, Gate, GateContext } from '../domains/gate';
+import type { AskChannel } from '../ports/asks';
 import type { FlowProvider } from '../ports/flow';
 
 const home = path.join(os.homedir(), '.sluis');
 const approvalsDir = path.join(home, 'approvals');
+export const asksDir = path.join(home, 'asks');
+
+// The hook's own timeout in ~/.claude/settings.json must stay above this wait.
+export const ASK_WAIT_MS = 5 * 60_000;
+const ASK_POLL_MS = 250;
+
+export function askInApp(
+  asks: AskChannel,
+  { gate, subject, action }: { gate: Gate; subject: string; action: string },
+  waitMs = ASK_WAIT_MS,
+): AskOutcome | undefined {
+  if (!asks.listening()) return undefined;
+  const id = `${Date.now()}-${process.pid}`;
+  const deadline = Date.now() + waitMs;
+  asks.post({ id, gate, subject, action, expiresAt: new Date(deadline).toISOString() });
+  try {
+    while (Date.now() < deadline) {
+      const answer = asks.answerOf(id);
+      if (answer !== undefined) return answer;
+      if (!asks.listening()) return 'timeout';
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ASK_POLL_MS);
+    }
+    return asks.answerOf(id) ?? 'timeout';
+  } finally {
+    asks.withdraw(id);
+  }
+}
 
 const PROTECTED_IN_REPO = [
   'src/domains/gate',
@@ -88,6 +117,7 @@ export function createGateContext(): GateContext {
     baseBranches: (process.env.SLUIS_BASE_BRANCHES ?? 'main,master,develop').split(','),
     directPushRepos: directPushRepos(),
     withoutApproval: withoutApproval(),
+    askDeveloper: (gate, subject, action) => askInApp(createFileAsks(asksDir), { gate, subject, action }),
     topLevel: repository.topLevel,
     protectedPaths: [
       home,

@@ -8,6 +8,7 @@ import { BrowserWindow, Menu, Notification, Tray, app, dialog, globalShortcut, i
 import { loadHubConfig } from '../src/cli/config';
 import type { TabView } from '../src/domains/status';
 
+import { watchAsks } from './ask-window';
 import type { CliResult } from './bridge';
 import { watchOpens } from './overlay';
 import { moveToFocusedArgs } from './panel-workspace';
@@ -67,6 +68,18 @@ function ticketPrefix(): string {
     return loadHubConfig().ticketPrefix ?? '';
   } catch {
     return '';
+  }
+}
+
+function titleOf(ticket: string): string {
+  return lastTabs?.find(tab => tab.task.ticket === ticket)?.title ?? '';
+}
+
+function handoffState(): string {
+  try {
+    return loadHubConfig().flow.handoffState;
+  } catch {
+    return 'In Review';
   }
 }
 
@@ -293,6 +306,7 @@ if (!smoke && !app.requestSingleInstanceLock()) {
     tray.on('click', togglePanel);
     tray.on('right-click', () => tray?.popUpContextMenu(menu));
     overlays = watchOpens(progressDir, () => panel?.hide());
+    if (!smoke) watchAsks({ env: cliEnv, titleOf, handoffState });
     setInterval(() => void refresh(), REFRESH_MS);
     setInterval(watchFocus, FOCUS_MS);
     void refresh();

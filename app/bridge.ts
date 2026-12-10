@@ -1,4 +1,6 @@
 import type { TabView } from '../src/domains/status';
+
+import type { AskShown } from './ask-view';
 import type { OpenStep } from '../src/domains/workspace';
 
 export type CliResult = { ok: boolean; message: string };
@@ -20,4 +22,6 @@ export type SluisBridge = {
   onTabs: (listener: (tabs: TabView[]) => void) => void;
   onShown: (listener: (prefix: string, workspace: string | undefined) => void) => void;
   onOpenProgress: (listener: (event: OpenProgress) => void) => void;
+  onAsk: (listener: (shown: AskShown) => void) => void;
+  answerAsk: (id: string, answer: 'yes' | 'no') => Promise<void>;
 };

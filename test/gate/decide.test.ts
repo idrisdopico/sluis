@@ -54,6 +54,66 @@ describe('decide: commands that stay automatic', () => {
   });
 });
 
+describe('decide: asking the developer in the Sluis app', () => {
+  const asking = (answer: 'yes' | 'no' | 'timeout' | undefined) => {
+    const { context, bash } = setup();
+    const asked: string[] = [];
+    context.askDeveloper = (gate, subject, action) => {
+      asked.push(`${gate} ${subject}: ${action}`);
+      return answer;
+    };
+    return { context, bash, asked };
+  };
+
+  it('lets a handoff through when the developer presses Move', () => {
+    const { context, bash, asked } = asking('yes');
+
+    expect(decide(bash('tracker handoff ABC-1'), context)).toEqual({ allowed: true });
+    expect(asked).toEqual(['handoff ABC-1: Handing ABC-1 off for review']);
+  });
+
+  it('blocks it when they press Not now or do not answer in time, and says which', () => {
+    const no = asking('no');
+    const late = asking('timeout');
+
+    expect(decide(no.bash('tracker handoff ABC-1'), no.context)).toMatchObject({
+      allowed: false,
+      reason: expect.stringContaining('said Not now'),
+    });
+    expect(decide(late.bash('tracker handoff ABC-1'), late.context)).toMatchObject({
+      allowed: false,
+      reason: expect.stringContaining('did not answer'),
+    });
+  });
+
+  it('falls back to sluis approve when the app is not running', () => {
+    const { context, bash } = asking(undefined);
+
+    expect(decide(bash('tracker handoff ABC-1'), context)).toMatchObject({
+      allowed: false,
+      reason: expect.stringContaining('sluis approve handoff ABC-1'),
+    });
+  });
+
+  it('never offers a button for the gates that guard code and pushes', () => {
+    const { context, bash, asked } = asking('yes');
+
+    expect(decide(bash('git push --force origin feat/ABC-1-thing'), context)).toMatchObject({ allowed: false });
+    expect(decide({ tool: 'Edit', cwd: '/', filePath: '/sluis/architecture.js' }, context)).toMatchObject({
+      allowed: false,
+    });
+    expect(asked).toEqual([]);
+  });
+
+  it('asks nothing when a fresh approval is already there', () => {
+    const { context, bash, asked } = asking('no');
+    context.findApproval = (gate, subject) => approval(gate, subject);
+
+    expect(decide(bash('tracker handoff ABC-1'), context)).toEqual({ allowed: true });
+    expect(asked).toEqual([]);
+  });
+});
+
 describe('decide: commands that are never allowed', () => {
   const { context, bash } = setup([approval('ready', 'ABC-1')]);
 

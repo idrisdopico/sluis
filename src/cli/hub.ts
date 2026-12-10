@@ -244,9 +244,20 @@ export function alignApps(hub: Hub, workspace: string): void {
   if (kept !== undefined) hub.windows.focusWindow(kept.id);
 }
 
+// A tab's terminal can end up on another workspace; it is still the tab's running agent.
+function gatherTerminals(hub: Hub, tab: StoredTab): number {
+  const strays = hub.windows
+    .windows()
+    .filter(w => w.app === hub.terminal.appName && w.title.startsWith(`${tab.ticket} `) && w.workspace !== tab.workspace);
+  for (const window of strays) hub.windows.moveWindow(window.id, tab.workspace);
+  return strays.length;
+}
+
 function liveTab(hub: Hub, ticket: string): StoredTab | undefined {
   const tab = hub.tabs.list().find(stored => stored.ticket === ticket);
-  if (tab === undefined || hub.windows.windowCount(tab.workspace) > 0) return tab;
+  if (tab === undefined) return undefined;
+  const gathered = gatherTerminals(hub, tab);
+  if (gathered > 0 || hub.windows.windowCount(tab.workspace) > 0) return tab;
   hub.tabs.remove(ticket);
   return undefined;
 }
@@ -309,6 +320,24 @@ function openNewTab(hub: Hub, ticket: string, report: (step: OpenStep) => void):
   }
 }
 
+const SETTLE_TRIES = 10;
+const SETTLE_MS = 200;
+
+// A new window lands on whichever workspace has focus when it appears, which is not always
+// the tab's: a focus change during the open would leave the tab looking empty.
+function openOnWorkspace(hub: Hub, app: string, workspace: string, open: () => void): void {
+  const before = new Set(hub.windows.windows().map(window => window.id));
+  open();
+  for (let attempt = 0; attempt < SETTLE_TRIES; attempt += 1) {
+    const fresh = hub.windows.windows().filter(window => window.app === app && !before.has(window.id));
+    if (fresh.length > 0) {
+      fresh.filter(window => window.workspace !== workspace).forEach(window => hub.windows.moveWindow(window.id, workspace));
+      return;
+    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, SETTLE_MS);
+  }
+}
+
 type NewTab = {
   ticket: string;
   title: string;
@@ -342,17 +371,20 @@ function startTab(hub: Hub, { ticket, title, url, plan }: NewTab, report: (step:
       : 'Terminal only: nothing left for an agent to do';
 
   report({ id: 'agent', label: agentLabel, state: 'active' });
-  hub.terminal.openWindow({
-    dir: plan.dir,
-    title: `${ticket} ${oneLine(title)}`,
-    command: prompt !== undefined ? `${hub.config.agentCommand} ${shellQuote(prompt)}` : 'clear',
-    env: { SLUIS_TICKET: ticket, SLUIS_CONTEXT: contextFile },
-  });
+  openOnWorkspace(hub, hub.terminal.appName, plan.workspace, () =>
+    hub.terminal.openWindow({
+      dir: plan.dir,
+      title: `${ticket} ${oneLine(title)}`,
+      command: prompt !== undefined ? `${hub.config.agentCommand} ${shellQuote(prompt)}` : 'clear',
+      env: { SLUIS_TICKET: ticket, SLUIS_CONTEXT: contextFile },
+    }),
+  );
   report({ id: 'agent', label: agentLabel, state: 'done' });
 
   if (plan.browserUrl !== undefined) {
     report({ id: 'browser', label: `Opening the ticket in ${hub.config.browserApp}`, state: 'active' });
-    hub.browser.openWindow(plan.browserUrl);
+    const browserUrl = plan.browserUrl;
+    openOnWorkspace(hub, hub.config.browserApp, plan.workspace, () => hub.browser.openWindow(browserUrl));
     report({ id: 'browser', label: `Ticket open in ${hub.config.browserApp}`, state: 'done' });
   } else {
     report({ id: 'browser', label: 'No ticket page to open', state: 'skipped' });

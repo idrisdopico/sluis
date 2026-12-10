@@ -46,6 +46,7 @@ function fakeHub(
     windows = [] as AppWindow[],
     focusedWorkspace = 'main',
     focusedWindow = undefined as string | undefined,
+    newWindowsLand = undefined as string | undefined,
   } = {},
 ) {
   const calls = {
@@ -55,6 +56,7 @@ function fakeHub(
     fetched: 0,
     closedWorkspaces: [] as string[],
     focusedWindows: [] as string[],
+    moved: [] as string[],
   };
   const hub: Hub = {
     config: {
@@ -93,9 +95,14 @@ function fakeHub(
       windows: () => windows,
       focusedWorkspace: () => focusedWorkspace,
       focusedWindow: () => focusedWindow,
+      moveWindow: (id, workspace) => {
+        calls.moved.push(`${id}>${workspace}`);
+        windows = windows.map(window => (window.id === id ? { ...window, workspace } : window));
+      },
       windowCount: () => windowCount,
       closeWorkspace: name => {
         calls.closedWorkspaces.push(name);
+        windows = windows.filter(window => window.workspace !== name);
         return 2;
       },
     },
@@ -104,9 +111,15 @@ function fakeHub(
       openWindow: launch => {
         if (failTerminal) throw new Error('iTerm did not answer');
         calls.terminals.push(launch);
+        windows = [...windows, { id: `t-${calls.terminals.length}`, workspace: newWindowsLand ?? calls.focused.at(-1) ?? 'main', app: 'iTerm2', title: launch.title }];
       },
     },
-    browser: { openWindow: url => calls.browsers.push(url) },
+    browser: {
+      openWindow: url => {
+        calls.browsers.push(url);
+        windows = [...windows, { id: `b-${calls.browsers.length}`, workspace: newWindowsLand ?? calls.focused.at(-1) ?? 'main', app: 'Browser', title: url }];
+      },
+    },
     tabs: createFileTabStore(path.join(stateDir, 'tabs.json')),
     repository: {
       currentBranch: () => undefined,
@@ -217,13 +230,13 @@ describe('openTab', () => {
   });
 
   it('switches to an open tab without opening anything or asking the tracker again', () => {
+    openTab(fakeHub('building', true).hub, 'ABC-1');
     const { hub, calls } = fakeHub('building', true);
-    openTab(hub, 'ABC-1');
 
     expect(openTab(hub, 'ABC-1')).toBe('Switched to ABC-1.');
-    expect(calls.focused).toEqual(['ABC-1', 'ABC-1']);
-    expect(calls.terminals).toHaveLength(1);
-    expect(calls.fetched).toBe(1);
+    expect(calls.focused).toEqual(['ABC-1']);
+    expect(calls.terminals).toHaveLength(0);
+    expect(calls.fetched).toBe(0);
   });
 
   it('asks before reopening a ticket the tracker already closed', () => {
@@ -253,6 +266,7 @@ describe('openTab', () => {
   });
 
   it('lists the windows on each tab\'s workspace, and none from other workspaces', () => {
+    openTab(fakeHub('reviewing', true).hub, 'ABC-1');
     const { hub } = fakeHub('reviewing', true, false, {
       windows: [
         { id: '11', workspace: 'ABC-1', app: 'iTerm2', title: 'ABC-1 flow build' },
@@ -260,7 +274,6 @@ describe('openTab', () => {
         { id: '13', workspace: 'ABC-1', app: 'Dia', title: 'ABC-1: Promo row' },
       ],
     });
-    openTab(hub, 'ABC-1');
 
     expect(listTabs(hub)[0]?.windows).toEqual([
       { id: '11', app: 'iTerm2', title: 'ABC-1 flow build' },
@@ -332,12 +345,12 @@ describe('closing a tab', () => {
 
 describe('goToTab', () => {
   it('focuses the workspace of the tab at that place in the list, and opens nothing', () => {
+    openTab(fakeHub('building', true).hub, 'ABC-1');
     const { hub, calls } = fakeHub('building', true);
-    openTab(hub, 'ABC-1');
 
     expect(goToTab(hub, 1)).toBe('Switched to ABC-1.');
-    expect(calls.focused).toEqual(['ABC-1', 'ABC-1']);
-    expect(calls.terminals).toHaveLength(1);
+    expect(calls.focused).toEqual(['ABC-1']);
+    expect(calls.terminals).toHaveLength(0);
   });
 
   it('switches by focusing the tab\'s own terminal, not another window of the terminal app', () => {
@@ -519,6 +532,24 @@ describe('opening and closing safely', () => {
     expect(calls.terminals).toHaveLength(1);
   });
 
+  it('puts a new tab\'s windows on its workspace when they appear on another one', () => {
+    const { hub, calls } = fakeHub('planned', true, false, { windowCount: 0, newWindowsLand: 'ABC-2' });
+
+    openTab(hub, 'ABC-1');
+
+    expect(calls.moved).toEqual(['t-1>ABC-1', 'b-1>ABC-1']);
+  });
+
+  it('switches to a tab whose terminal strayed to another workspace, instead of starting it again', () => {
+    const stray = { id: '7', workspace: 'main', app: 'iTerm2', title: 'ABC-1 flow plan' };
+    openTab(fakeHub('planned', true).hub, 'ABC-1');
+    const { hub, calls } = fakeHub('planned', true, false, { windowCount: 0, windows: [stray] });
+
+    expect(openTab(hub, 'ABC-1')).toBe('Switched to ABC-1.');
+    expect(calls.moved).toEqual(['7>ABC-1']);
+    expect(calls.terminals).toHaveLength(0);
+  });
+
   it('closes the windows of a half-finished open and saves no tab', () => {
     const { hub, calls } = fakeHub('planned', true, false, { failTerminal: true, windowCount: 0 });
 
@@ -550,7 +581,11 @@ describe('opening and closing safely', () => {
   it('does not remove a lock another open took over', () => {
     const { hub } = fakeHub('planned', true);
     const lock = path.join(stateDir, 'progress', 'ABC-1.lock');
-    hub.terminal.openWindow = () => fs.writeFileSync(lock, 'taken-over');
+    const openWindow = hub.terminal.openWindow;
+    hub.terminal.openWindow = launch => {
+      openWindow(launch);
+      fs.writeFileSync(lock, 'taken-over');
+    };
 
     openTab(hub, 'ABC-1');
 

@@ -49,6 +49,9 @@ export function createAerospace(): WindowManager {
       parseWindows(
         aerospace(['list-windows', '--all', '--json', '--format', '%{window-id} %{workspace} %{app-name} %{window-title}']),
       ),
+    moveWindow: (id, workspace) => {
+      aerospace(['move-node-to-workspace', '--window-id', id, workspace]);
+    },
     focusedWorkspace: () => aerospace(['list-workspaces', '--focused']).trim(),
     focusedWindow: () => aerospace(['list-windows', '--focused', '--format', '%{window-id}']).trim() || undefined,
     workspaces: () =>

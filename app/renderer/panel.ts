@@ -118,7 +118,6 @@ function rowNode(row: Row, isSelected: boolean): HTMLLIElement {
     item.dataset.status = tab.status;
     if (tab.current) item.classList.add('current');
     line.append(element('span', 'key', tab.task.ticket), element('span', 'title', tab.title));
-    if (tab.current) line.append(element('span', 'here', 'You are here'));
     main.append(line, element('div', 'detail', `${LABEL[tab.status]} · ${tab.detail}`));
     if (tab.windows.length > 0) main.append(appChips(tab.windows));
     side.append(stageBar(tab.task.stageIndex));

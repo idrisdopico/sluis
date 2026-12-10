@@ -198,11 +198,24 @@ function reloadAerospace(): void {
   });
 }
 
+function testNotification(): void {
+  if (!Notification.isSupported()) {
+    dialog.showErrorBox('Sluis', 'This Mac does not let Sluis show notifications.');
+    return;
+  }
+  new Notification({
+    title: 'Sluis can reach you',
+    body: 'You get a ping like this when a tab you are not on needs you.',
+    silent: false,
+  }).show();
+}
+
 function trayMenu(shortcutOk: boolean): Menu {
   return Menu.buildFromTemplate([
     { label: `Open Panel  ${shortcutOk ? SHORTCUT_LABEL : '(shortcut taken by another app)'}`, click: () => void showPanel() },
     { type: 'separator' },
     { label: 'Reload AeroSpace Config', click: reloadAerospace },
+    { label: 'Send Test Notification', click: testNotification },
     { type: 'separator' },
     {
       label: 'Open at Login',

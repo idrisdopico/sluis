@@ -9,6 +9,11 @@ import { loadHubConfig } from '../src/cli/config';
 import type { TabView } from '../src/domains/status';
 
 import { watchAsks } from './ask-window';
+import { parseBattery } from './battery';
+import type { Battery } from './battery';
+import { loadBarShown, saveBarShown } from './bar-setting';
+import { SCREENS_SCRIPT, barPlacement, barWindowOptions, parseScreens } from './bar-window';
+import type { BarPlacement, ScreenArea } from './bar-window';
 import { tabsToClose } from './close-after-move';
 import type { Moved } from './close-after-move';
 import { loadMoved, saveMoved } from './moved-store';
@@ -19,11 +24,13 @@ import { cliResult } from './cli-result';
 import { smokeApp } from './smoke';
 import { TRAY_GUID } from './tray-options';
 import { needsYou, newlyNeedingYou, trayTitle } from './tray-title';
+import { VISIBLE_ARGS, focusedOf, parseVisible, shownOn } from './visible-workspaces';
 
 const SHORTCUT = 'Control+Command+Space';
 const SHORTCUT_LABEL = '⌃⌘Space';
 const REFRESH_MS = 3000;
 const FOCUS_MS = 500;
+const BATTERY_MS = 60000;
 const TICKET = /^[A-Za-z][A-Za-z0-9]+-\d+$/;
 const FALLBACK_PATH = '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin';
 
@@ -170,6 +177,8 @@ function togglePanel(): void {
 }
 
 let lastTabs: TabView[] | undefined;
+// The smoke test draws its own tabs in the bar, not the ones on this machine.
+let smokeBarTabs: TabView[] | undefined;
 let focused: string | undefined;
 
 function updateTray(): void {
@@ -180,13 +189,114 @@ function updateTray(): void {
 }
 
 // Asked of AeroSpace directly, twice a second: the full tab list is too slow to follow a switch.
+// One call gives the focused workspace and the one on the bar's screen.
 function watchFocus(): void {
-  execFile('aerospace', ['list-workspaces', '--focused'], { env: cliEnv, timeout: 2000 }, (error, stdout) => {
-    const next = error === null ? stdout.trim() : undefined;
+  execFile('aerospace', VISIBLE_ARGS, { env: cliEnv, timeout: 2000 }, (error, stdout) => {
+    const visible = error === null ? parseVisible(stdout) : [];
+    const next = focusedOf(visible);
+    const nextBar = bar === undefined ? undefined : shownOn(visible, barMonitor);
+    if (nextBar !== barHere) {
+      barHere = nextBar;
+      followBar();
+      sendBar();
+    }
+    keepBarInPlace();
     if (next !== focused) {
       focused = next;
       updateTray();
     }
+  });
+}
+
+// The bar: one window at the top of the main screen, never focused. AeroSpace gives it a
+// workspace once it is clicked and parks it in a corner on every other one, so it moves along.
+let bar: BrowserWindow | undefined;
+let barLoaded: Promise<void> = Promise.resolve();
+let barPlace: BarPlacement | undefined;
+let barMonitor = '';
+let barHere: string | undefined;
+let screens: ScreenArea[] = [];
+let battery: Battery | undefined;
+const barFile = (): string => path.join(path.dirname(movedFile()), 'bar.json');
+
+function readScreens(): Promise<void> {
+  return new Promise(resolve => {
+    execFile('osascript', ['-l', 'JavaScript', '-e', SCREENS_SCRIPT], { timeout: 3000 }, (error, stdout) => {
+      screens = error === null ? parseScreens(stdout) : [];
+      resolve();
+    });
+  });
+}
+
+function sendBar(): void {
+  if (bar === undefined || barPlace === undefined) return;
+  const update = {
+    tabs: smokeBarTabs ?? lastTabs ?? [],
+    here: barHere ?? focused,
+    layout: barPlace.layout,
+    ...(battery !== undefined ? { battery } : {}),
+  };
+  const target = bar;
+  void barLoaded.then(() => target.webContents.send('bar', update));
+}
+
+function keepBarInPlace(): void {
+  if (bar === undefined || barPlace === undefined) return;
+  const now = bar.getBounds();
+  const want = barPlace.bounds;
+  if (now.x !== want.x || now.y !== want.y || now.width !== want.width || now.height !== want.height) bar.setBounds(want);
+}
+
+function placeBar(): void {
+  if (bar === undefined) return;
+  const display = screen.getPrimaryDisplay();
+  barPlace = barPlacement(display, screens);
+  barMonitor = display.label;
+  keepBarInPlace();
+  sendBar();
+}
+
+function followBar(): void {
+  if (bar === undefined) return;
+  const move = moveToFocusedArgs(bar.getMediaSourceId(), barHere);
+  if (move !== undefined) {
+    try {
+      execFileSync('aerospace', move, { env: cliEnv, timeout: 2000, stdio: 'ignore' });
+    } catch {
+      // Not adopted by AeroSpace yet: then it shows on every workspace already.
+    }
+  }
+  keepBarInPlace();
+}
+
+async function showBar(): Promise<void> {
+  if (bar !== undefined) return;
+  await readScreens();
+  const display = screen.getPrimaryDisplay();
+  barPlace = barPlacement(display, screens);
+  barMonitor = display.label;
+  const window = new BrowserWindow(barWindowOptions(barPlace.bounds, path.join(__dirname, 'preload.cjs')));
+  window.setAlwaysOnTop(true, 'screen-saver');
+  window.setVisibleOnAllWorkspaces(true);
+  bar = window;
+  barLoaded = window.loadFile(path.join(__dirname, 'renderer', 'bar.html'));
+  await barLoaded;
+  window.showInactive();
+  sendBar();
+}
+
+function hideBar(): void {
+  bar?.destroy();
+  bar = undefined;
+  barHere = undefined;
+}
+
+function readBattery(): void {
+  execFile('pmset', ['-g', 'batt'], { timeout: 2000 }, (error, stdout) => {
+    const next = error === null ? parseBattery(stdout) : undefined;
+    if (JSON.stringify(next) === JSON.stringify(battery)) return;
+    battery = next;
+    sendBar();
   });
 }
 
@@ -234,6 +344,7 @@ async function refresh(): Promise<void> {
   for (const tab of newlyNeedingYou(lastTabs, tabs, focused)) if (!close.includes(tab.task.ticket)) announce(tab);
   lastTabs = tabs;
   updateTray();
+  sendBar();
   if (panel?.isVisible() === true) panel.webContents.send('tabs', tabs);
 }
 
@@ -260,6 +371,16 @@ function trayMenu(shortcutOk: boolean): Menu {
   return Menu.buildFromTemplate([
     { label: `Open Panel  ${shortcutOk ? SHORTCUT_LABEL : '(shortcut taken by another app)'}`, click: () => void showPanel() },
     { type: 'separator' },
+    {
+      label: 'Show Top Bar',
+      type: 'checkbox',
+      checked: bar !== undefined || loadBarShown(barFile()),
+      click: item => {
+        saveBarShown(barFile(), item.checked);
+        if (item.checked) void showBar();
+        else hideBar();
+      },
+    },
     { label: 'Reload AeroSpace Config', click: reloadAerospace },
     { label: 'Send Test Notification', click: testNotification },
     { type: 'separator' },
@@ -286,6 +407,8 @@ ipcMain.handle('open', async (_event, value: unknown): Promise<CliResult> => {
   const result = await runCli(['open', ticket]);
   if (result.ok) panel?.hide();
   else await afterFailedOpen(ticket);
+  // A switch from the bar: it follows at once, not at the next look.
+  watchFocus();
   void refresh();
   return { ok: result.ok, message: result.message };
 });
@@ -318,6 +441,7 @@ ipcMain.handle('close', async (_event, value: unknown): Promise<CliResult> => {
   return { ok: result.ok, message: result.message };
 });
 ipcMain.on('hide', () => panel?.hide());
+ipcMain.on('show-panel', () => void showPanel());
 ipcMain.handle('focus-window', async (_event, value: unknown): Promise<CliResult> => {
   if (typeof value !== 'string' || !/^\d+$/.test(value)) return { ok: false, message: 'Not a window id.' };
   const result = await runCli(['window', value]);
@@ -361,8 +485,29 @@ if (!smoke && !app.requestSingleInstanceLock()) {
       : watchAsks({ env: cliEnv, titleOf, handoffState, onMoved: rememberMove });
     setInterval(() => void refresh(), REFRESH_MS);
     setInterval(watchFocus, FOCUS_MS);
+    if (loadBarShown(barFile())) void showBar();
+    readBattery();
+    setInterval(readBattery, BATTERY_MS);
+    const replaceBar = (): void => void readScreens().then(placeBar);
+    screen.on('display-added', replaceBar);
+    screen.on('display-removed', replaceBar);
+    screen.on('display-metrics-changed', replaceBar);
     void refresh();
     void showPanel();
-    if (smoke) void smokeApp({ watcher: overlays, dir: progressDir, panel: () => panel, afterFailedOpen, asks, asksDir });
+    if (smoke) {
+      void smokeApp({
+        watcher: overlays,
+        dir: progressDir,
+        panel: () => panel,
+        afterFailedOpen,
+        asks,
+        asksDir,
+        bar: () => bar,
+        showBarTabs: tabs => {
+          smokeBarTabs = tabs;
+          sendBar();
+        },
+      });
+    }
   });
 }

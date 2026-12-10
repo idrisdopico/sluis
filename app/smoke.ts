@@ -4,6 +4,8 @@ import path from 'node:path';
 import { app, type BrowserWindow } from 'electron';
 
 import { createFileAsks } from '../src/adapters/asks/file';
+import type { TabView } from '../src/domains/status';
+import { taskFrom } from '../src/domains/task';
 
 import { ARM_MS } from './ask-view';
 import type { AskWatcher } from './ask-window';
@@ -30,6 +32,8 @@ type SmokeApp = {
   afterFailedOpen: (ticket: string) => Promise<void>;
   asks: AskWatcher;
   asksDir: string;
+  bar: () => BrowserWindow | undefined;
+  showBarTabs: (tabs: TabView[]) => void;
 };
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -94,10 +98,35 @@ async function moveWindowAnswers({ asks, asksDir }: SmokeApp): Promise<Check> {
   return { ...check, shown: `${text} | ${channel.answerOf('1-smoke') ?? 'no answer'}` };
 }
 
+const barTab = (ticket: string, status: TabView['status'], detail: string): TabView => ({
+  task: taskFrom({ ticket, progress: 'building', planApproved: true }),
+  title: 'Smoke test',
+  workspace: ticket,
+  windows: [],
+  current: false,
+  status,
+  detail,
+});
+
+// The bar draws the tabs it is sent, and its clock runs on a page that never has focus.
+async function barShowsTabs({ bar, showBarTabs }: SmokeApp): Promise<Check> {
+  const check = { name: 'top bar', expected: 'ABC-1 ABC-2 | clock runs' };
+  const window = bar();
+  if (window === undefined) return { ...check, shown: 'no bar window' };
+  showBarTabs([barTab('ABC-1', 'working', 'Building'), barTab('ABC-2', 'waiting', 'Approve the plan')]);
+  await wait(500);
+  const shown = await ask(
+    window,
+    `[...document.querySelectorAll('#tabs .pill .key')].map(k => k.textContent).join(' ') + ' | ' +
+     (/\\d\\d:\\d\\d/.test(document.getElementById('time').textContent) ? 'clock runs' : 'no clock')`,
+  );
+  return { ...check, shown };
+}
+
 // Starts from the app as it normally runs: its panel shows at start-up, an open arrives later.
 export async function smokeApp(target: SmokeApp): Promise<void> {
   await wait(STARTUP_MS);
-  const checks = [await overlayShowsSteps(target), await panelKeepsSearch(target), await moveWindowAnswers(target)];
+  const checks = [await overlayShowsSteps(target), await panelKeepsSearch(target), await moveWindowAnswers(target), await barShowsTabs(target)];
   for (const { name, shown, expected } of checks) {
     const ok = shown === expected;
     process.stdout.write(`${ok ? 'ok' : 'FAILED'} smoke test, ${name}: ${shown}\n`);

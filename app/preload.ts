@@ -3,7 +3,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { TabView } from '../src/domains/status';
 
 import type { AskShown } from './ask-view';
-import type { OpenProgress, SluisBridge } from './bridge';
+import type { BarUpdate, OpenProgress, SluisBridge } from './bridge';
 
 const bridge: SluisBridge = {
   tabs: () => ipcRenderer.invoke('tabs'),
@@ -15,6 +15,10 @@ const bridge: SluisBridge = {
   focusWindow: id => ipcRenderer.invoke('focus-window', id),
   goMain: () => ipcRenderer.invoke('go-main'),
   hide: () => ipcRenderer.send('hide'),
+  showPanel: () => ipcRenderer.send('show-panel'),
+  onBar: listener => {
+    ipcRenderer.on('bar', (_event, update: BarUpdate) => listener(update));
+  },
   onTabs: listener => {
     ipcRenderer.on('tabs', (_event, tabs: TabView[]) => listener(tabs));
   },

@@ -1,10 +1,12 @@
-import type { TabStatus, TabView, TabWindow } from '../../src/domains/status';
+import type { TabStatus, TabWindow } from '../../src/domains/status';
 
 import { MAIN_WORKSPACE } from '../../src/domains/workspace/open-plan';
 import { ticketFromPaste } from '../../src/domains/workspace/ticket-key';
 
 import type { SluisBridge } from '../bridge';
-import { isCurrent, startRow } from '../current-tab';
+import { isCurrent } from '../current-tab';
+import { checked, emptyPanel, onClick, onKey, panelLayout, panelRows, shown, withQuery, withTabs } from '../panel-model';
+import type { Action, Item, PanelState, Row, Step } from '../panel-model';
 
 function bridge(): SluisBridge {
   const value: unknown = Reflect.get(window, 'sluis');
@@ -15,17 +17,6 @@ function bridge(): SluisBridge {
 
 const sluis = bridge();
 
-type Row =
-  | { kind: 'tab'; tab: TabView; position: number }
-  | { kind: 'new'; ticket: string }
-  | { kind: 'idea'; text: string }
-  | { kind: 'session'; text: string }
-  | { kind: 'main' }
-  | { kind: 'window'; window: TabWindow; ticket: string };
-
-type Confirm = { ticket: string; warnings: string[] };
-
-const TICKET = /^[A-Z][A-Z0-9]+-\d+$/;
 const STAGES = ['Plan', 'Build', 'Review', 'Ready'];
 const LABEL: Record<TabStatus, string> = {
   waiting: 'Waiting for you',
@@ -41,40 +32,7 @@ const message = document.getElementById('message') as HTMLParagraphElement;
 const hints = document.getElementById('hints') as HTMLElement;
 const panel = document.querySelector('.panel') as HTMLElement;
 
-let tabs: TabView[] = [];
-let selected = 0;
-let confirm: Confirm | undefined;
-let opening = false;
-let prefix = '';
-let expanded: string | undefined;
-let here: string | undefined;
-let startOnCurrent = false;
-
-function rows(): Row[] {
-  // The pre-filled prefix alone is not a search yet.
-  const text = query.value.trim() === prefix ? '' : query.value.trim();
-  const needle = text.toLowerCase();
-  const matching = tabs
-    .map((tab, index) => ({ kind: 'tab' as const, tab, position: index + 1 }))
-    .filter(
-      row =>
-        needle === '' ||
-        row.tab.task.ticket.toLowerCase().includes(needle) ||
-        row.tab.title.toLowerCase().includes(needle),
-    );
-  const withWindows = matching.flatMap((row): Row[] =>
-    row.tab.task.ticket === expanded
-      ? [row, ...row.tab.windows.map(window => ({ kind: 'window' as const, window, ticket: row.tab.task.ticket }))]
-      : [row],
-  );
-  const key = text.toUpperCase();
-  const known = tabs.some(tab => tab.task.ticket === key);
-  const main: Row[] = needle === '' || MAIN_WORKSPACE.includes(needle) ? [{ kind: 'main' }] : [];
-  // Text that is no ticket key can be an idea for a new one; last, so a search still wins ⏎.
-  const idea: Row[] = text.length >= 3 && !TICKET.test(key) ? [{ kind: 'idea', text }] : [];
-  const session: Row[] = TICKET.test(key) ? [] : [{ kind: 'session', text }];
-  return [...(TICKET.test(key) && !known ? [{ kind: 'new' as const, ticket: key }] : []), ...main, ...withWindows, ...idea, ...session];
-}
+let state: PanelState = emptyPanel;
 
 function element<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -140,7 +98,7 @@ function rowNode(row: Row, isSelected: boolean): HTMLLIElement {
   const side = element('div', 'side');
   if (row.kind === 'main') {
     item.dataset.status = 'main';
-    if (here === MAIN_WORKSPACE) {
+    if (state.here === MAIN_WORKSPACE) {
       item.classList.add('current');
       item.setAttribute('aria-current', 'true');
       line.append(eyeIcon());
@@ -163,7 +121,7 @@ function rowNode(row: Row, isSelected: boolean): HTMLLIElement {
   } else {
     const { tab } = row;
     item.dataset.status = tab.status;
-    if (isCurrent(tab, here)) {
+    if (isCurrent(tab, state.here)) {
       item.classList.add('current');
       item.setAttribute('aria-current', 'true');
       line.append(eyeIcon());
@@ -176,10 +134,10 @@ function rowNode(row: Row, isSelected: boolean): HTMLLIElement {
   }
   item.append(main, side);
 
-  if (confirm !== undefined && row.kind === 'tab' && row.tab.task.ticket === confirm.ticket) {
+  if (state.confirm !== undefined && row.kind === 'tab' && row.tab.task.ticket === state.confirm.ticket) {
     item.classList.add('confirming');
     item.append(element('div', 'warning', 'Close this tab and all its windows?'));
-    for (const warning of confirm.warnings) item.append(element('div', 'warning', `⚠︎ ${warning}`));
+    for (const warning of state.confirm.warnings) item.append(element('div', 'warning', `⚠︎ ${warning}`));
   }
   return item;
 }
@@ -188,47 +146,32 @@ function hint(text: string): HTMLElement {
   return element('span', '', text);
 }
 
-const GROUP: Record<NonNullable<TabView['draft']> | 'ticket', string> = {
-  ticket: 'Tickets',
-  idea: 'Ideas',
-  session: 'Sessions',
-};
-
-// A header before the first tab of each kind; the tabs arrive sorted by kind.
-function withGroupHeaders(all: readonly Row[], nodes: readonly HTMLLIElement[]): HTMLLIElement[] {
-  let last: string | undefined;
-  return nodes.flatMap(node => {
-    const row = all[Number(node.dataset.index)];
-    if (row?.kind !== 'tab') return [node];
-    const group = GROUP[row.tab.draft ?? 'ticket'];
-    if (group === last) return [node];
-    last = group;
-    const header = element('li', 'group', group);
+function itemNode(item: Item, selected: number): HTMLLIElement {
+  if (item.type === 'header') {
+    const header = element('li', 'group', item.label);
     header.setAttribute('role', 'presentation');
-    return [header, node];
-  });
+    return header;
+  }
+  const node = rowNode(item.row, item.index === selected);
+  node.dataset.index = String(item.index);
+  return node;
 }
 
 function render(): void {
-  const all = rows();
-  selected = Math.min(selected, Math.max(all.length - 1, 0));
-  const nodes = all.map((row, index) => {
-    const node = rowNode(row, index === selected);
-    node.dataset.index = String(index);
-    return { node, pin: row.kind === 'session' };
-  });
-  list.replaceChildren(...withGroupHeaders(all, nodes.filter(({ pin }) => !pin).map(({ node }) => node)));
-  pinned.replaceChildren(...nodes.filter(({ pin }) => pin).map(({ node }) => node));
+  const all = panelRows(state);
+  const { list: listed, pinned: pinnedItems } = panelLayout(all);
+  list.replaceChildren(...listed.map(item => itemNode(item, state.selected)));
+  pinned.replaceChildren(...pinnedItems.map(item => itemNode(item, state.selected)));
   if (all.length === 0) {
     list.append(
-      element('li', 'empty', tabs.length === 0 ? 'No tabs yet. Type a ticket key to open one.' : 'No tab matches.'),
+      element('li', 'empty', state.tabs.length === 0 ? 'No tabs yet. Type a ticket key to open one.' : 'No tab matches.'),
     );
   }
   list.querySelector('.selected')?.scrollIntoView({ block: 'nearest' });
   hints.replaceChildren(
-    ...(confirm !== undefined
-      ? [hint(`⏎ Close ${confirm.ticket}`), hint('esc Keep it open')]
-      : [hint('⏎ Open'), hint(expanded !== undefined ? '← Hide windows' : '→ Windows'), hint('⌘⌫ Close tab'), hint('↑↓ Select'), hint('⌥0 Main'), hint('esc Hide')]),
+    ...(state.confirm !== undefined
+      ? [hint(`⏎ Close ${state.confirm.ticket}`), hint('esc Keep it open')]
+      : [hint('⏎ Open'), hint(state.expanded !== undefined ? '← Hide windows' : '→ Windows'), hint('⌘⌫ Close tab'), hint('↑↓ Select'), hint('⌥0 Main'), hint('esc Hide')]),
   );
 }
 
@@ -237,42 +180,17 @@ function say(text: string, isError = false): void {
   message.classList.toggle('error', isError);
 }
 
-async function reload(): Promise<void> {
-  tabs = await sluis.tabs();
-  render();
-}
-
 function setOpening(value: boolean): void {
-  opening = value;
+  state = { ...state, opening: value };
   panel.classList.toggle('busy', value);
   panel.setAttribute('aria-busy', String(value));
   query.readOnly = value;
 }
 
-async function focusWindow(id: string): Promise<void> {
-  const result = await sluis.focusWindow(id);
-  if (!result.ok) say(result.message, true);
-}
-
-function showWindows(show: boolean): boolean {
-  const all = rows();
-  const row = all[selected];
-  if (row === undefined || row.kind === 'new' || row.kind === 'idea' || row.kind === 'session' || row.kind === 'main') return false;
-  const ticket = row.kind === 'tab' ? row.tab.task.ticket : row.ticket;
-  if (!show && expanded === undefined) return false;
-  if (show && (row.kind === 'window' || expanded === ticket)) return false;
-  expanded = show ? ticket : undefined;
-  confirm = undefined;
-  selected = rows().findIndex(candidate => candidate.kind === 'tab' && candidate.tab.task.ticket === ticket);
-  render();
-  return true;
-}
-
-async function openSelected(): Promise<void> {
-  const row = rows()[selected];
-  if (row === undefined || opening) return;
+async function open(row: Row): Promise<void> {
   if (row.kind === 'window') {
-    await focusWindow(row.window.id);
+    const result = await sluis.focusWindow(row.window.id);
+    if (!result.ok) say(result.message, true);
     return;
   }
   if (row.kind === 'main') {
@@ -280,23 +198,18 @@ async function openSelected(): Promise<void> {
     if (!result.ok) say(result.message, true);
     return;
   }
-  if (row.kind === 'idea' || row.kind === 'session') {
-    setOpening(true);
-    say(row.kind === 'idea' ? 'Starting a plan for your idea…' : 'Starting a session…');
-    try {
-      const result = row.kind === 'idea' ? await sluis.idea(row.text) : await sluis.session(row.text);
-      say(result.ok ? '' : result.message, !result.ok);
-    } finally {
-      setOpening(false);
-      query.focus();
-    }
-    return;
-  }
-  const ticket = row.kind === 'new' ? row.ticket : row.tab.task.ticket;
+  const ticket = row.kind === 'tab' ? row.tab.task.ticket : row.kind === 'new' ? row.ticket : '';
+  const starting: Record<'tab' | 'new' | 'idea' | 'session', string> = {
+    tab: `Opening ${ticket}…`,
+    new: `Looking up ${ticket} in the tracker…`,
+    idea: 'Starting a plan for your idea…',
+    session: 'Starting a session…',
+  };
   setOpening(true);
-  say(row.kind === 'new' ? `Looking up ${ticket} in the tracker…` : `Opening ${ticket}…`);
+  say(starting[row.kind]);
   try {
-    const result = await sluis.open(ticket);
+    const result =
+      row.kind === 'idea' ? await sluis.idea(row.text) : row.kind === 'session' ? await sluis.session(row.text) : await sluis.open(ticket);
     say(result.ok ? '' : result.message, !result.ok);
   } finally {
     setOpening(false);
@@ -305,103 +218,73 @@ async function openSelected(): Promise<void> {
 }
 
 async function close(ticket: string): Promise<void> {
-  confirm = undefined;
   say(`Closing ${ticket}…`);
   const result = await sluis.close(ticket);
   say(result.message);
-  await reload();
-}
-
-async function startClose(): Promise<void> {
-  const row = rows()[selected];
-  if (row?.kind !== 'tab') return;
-  const ticket = row.tab.task.ticket;
-  confirm = { ticket, warnings: await sluis.closeCheck(ticket) };
-  say('');
+  state = withTabs(state, await sluis.tabs());
   render();
 }
 
-function onKey(event: KeyboardEvent): void {
-  startOnCurrent = false;
-  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-    event.preventDefault();
-    confirm = undefined;
-    const count = rows().length;
-    if (count > 0) selected = (selected + (event.key === 'ArrowDown' ? 1 : count - 1)) % count;
-    render();
-  } else if (opening) {
-    event.preventDefault();
-  } else if (event.key === 'ArrowRight' && query.selectionStart === query.value.length && showWindows(true)) {
-    event.preventDefault();
-  } else if (event.key === 'ArrowLeft' && showWindows(false)) {
-    event.preventDefault();
-  } else if (event.key === 'Enter') {
-    event.preventDefault();
-    if (confirm !== undefined) void close(confirm.ticket);
-    else void openSelected();
-  } else if (event.key === 'Backspace' && event.metaKey) {
-    event.preventDefault();
-    void startClose();
-  } else if (event.key === 'Escape') {
-    event.preventDefault();
-    if (confirm !== undefined) {
-      confirm = undefined;
-      render();
-    } else if (query.value !== '' && query.value !== prefix) {
-      query.value = prefix;
-      render();
-    } else {
-      sluis.hide();
-    }
-  }
+async function check(ticket: string): Promise<void> {
+  say('');
+  state = checked(state, ticket, await sluis.closeCheck(ticket));
+  render();
+}
+
+function perform(action: Action | undefined): void {
+  if (action === undefined) return;
+  if (action.type === 'open') void open(action.row);
+  else if (action.type === 'close') void close(action.ticket);
+  else if (action.type === 'check') void check(action.ticket);
+  else sluis.hide();
+}
+
+function apply(step: Step): void {
+  state = step.state;
+  if (query.value !== state.query) query.value = state.query;
+  render();
+  perform(step.action);
 }
 
 // A pasted link or key replaces the whole field, prefix included.
 query.addEventListener('paste', event => {
-  if (opening) return;
+  if (state.opening) return;
   const pasted = event.clipboardData?.getData('text') ?? '';
   event.preventDefault();
   query.value = ticketFromPaste(pasted) ?? pasted.trim();
   query.dispatchEvent(new Event('input'));
 });
 query.addEventListener('input', () => {
-  startOnCurrent = false;
-  selected = 0;
-  confirm = undefined;
-  expanded = undefined;
+  state = withQuery(state, query.value);
   render();
 });
-document.addEventListener('keydown', onKey);
-function onClick(event: MouseEvent): void {
+document.addEventListener('keydown', event => {
+  const step = onKey(state, { key: event.key, meta: event.metaKey, caretAtEnd: query.selectionStart === query.value.length });
+  if (step.handled) event.preventDefault();
+  apply(step);
+});
+function clicked(event: MouseEvent): void {
   const row = event.target instanceof Element ? event.target.closest<HTMLElement>('li.row') : null;
-  const index = Number(row?.dataset.index ?? -1);
-  if (index === -1 || opening) return;
-  selected = index;
-  confirm = undefined;
-  render();
-  void openSelected();
+  apply(onClick(state, Number(row?.dataset.index ?? -1)));
 }
-list.addEventListener('click', onClick);
-pinned.addEventListener('click', onClick);
+list.addEventListener('click', clicked);
+pinned.addEventListener('click', clicked);
 sluis.onTabs(next => {
-  tabs = next;
-  if (startOnCurrent) selected = startRow(rows(), here);
+  state = withTabs(state, next);
   render();
 });
-sluis.onShown((next, workspace) => {
-  if (opening) return;
-  prefix = next;
-  here = workspace;
-  query.value = prefix;
-  confirm = undefined;
-  expanded = undefined;
-  selected = startRow(rows(), here);
-  startOnCurrent = true;
+sluis.onShown((prefix, workspace) => {
+  if (state.opening) return;
+  state = shown(state, prefix, workspace);
+  query.value = state.query;
   say('');
   render();
   query.focus();
   query.setSelectionRange(prefix.length, prefix.length);
 });
 
-void reload();
+void sluis.tabs().then(tabs => {
+  state = withTabs(state, tabs);
+  render();
+});
 query.focus();

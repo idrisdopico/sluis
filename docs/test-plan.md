@@ -279,7 +279,7 @@ Must hold: it appears on the screen with the pointer, on the workspace you are o
 Must hold: an empty search (or the prefix alone) shows Main, every tab under a header for its kind (Tickets, Ideas, Sessions), and "New session" in its own list at the bottom, which stays in place while the tabs scroll. A ticket key without a tab offers "Open new tab" first. Other text of 3 characters or more adds "New ticket" below the matches. "New session" is always the last row in the selection order. A paste leaves only the key found in it.
 
 - Covered: `ticketFromPaste` (`test/hub/domains.test.ts`, "ticketFromPaste"); the order of the kinds (H9).
-- Not covered: `rows()`, `withGroupHeaders` and the split over two lists in `app/renderer/panel.ts`. The selection is an index, so it points at another tab when a refresh reorders the list. A search without a match leaves "New ticket" as the first row, so ⏎ starts an agent.
+- Covered by `test/hub/panel-model.test.ts`: the rows, the headers, the pinned row, and the selection staying on its tab across a refresh. Not covered: the drawing in `app/renderer/panel.ts`. A search without a match leaves "New ticket" as the first row, so ⏎ starts an agent.
 - Manual:
     1. Type part of an open tab's title. Expected: that tab first, "New ticket" and "New session" below it.
     2. Paste a ticket link. Expected: only the key in the field.
@@ -290,7 +290,7 @@ Must hold: an empty search (or the prefix alone) shows Main, every tab under a h
 Must hold: ⏎ and a click do the same on every kind of row. → shows a tab's windows, ← hides them, ⏎ on a window focuses it. ⌘⌫ turns the row red with the warnings, ⏎ closes, esc keeps. During an open the panel takes no other action. A failed open brings the panel back with the search kept and the message in red.
 
 - Covered: the smoke test checks the kept search (`app/smoke.ts`, "panel after a failed open").
-- Not covered: every key and click handler in `app/renderer/panel.ts`. A click was dead until 2026-12-10 and no test would have shown it. ⌘⌫ followed quickly by ⏎ opens instead of closing (the check takes about a second). A CLI call that hits the 60 second limit says so (`cliResult`, `test/hub/cli-result.test.ts`).
+- Covered by `test/hub/panel-model.test.ts`: every key and click, a click equal to ⏎ for each kind of row, and ⏎ doing nothing while a close check runs. Not covered: the page forwarding events to the model, and what it does with an action. A CLI call that hits the 60 second limit says so (`cliResult`, `test/hub/cli-result.test.ts`).
 - Manual:
     1. Click a tab's row. Expected: the panel hides and you are on that tab. Click a group header. Expected: nothing happens.
     2. Click "Main". Expected: you are on `main`. Open the panel again and click "New session" at the bottom. Expected: a new session tab (H7).

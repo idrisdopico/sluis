@@ -10,6 +10,7 @@ const bridge: SluisBridge = {
   closeCheck: ticket => ipcRenderer.invoke('close-check', ticket),
   close: ticket => ipcRenderer.invoke('close', ticket),
   focusWindow: id => ipcRenderer.invoke('focus-window', id),
+  goMain: () => ipcRenderer.invoke('go-main'),
   hide: () => ipcRenderer.send('hide'),
   onTabs: listener => {
     ipcRenderer.on('tabs', (_event, tabs: TabView[]) => listener(tabs));

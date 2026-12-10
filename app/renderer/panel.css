@@ -151,6 +151,11 @@ body {
 .row[data-status='done'] .dot {
   background: var(--done);
 }
+.row[data-status='main'] .dot {
+  border: 1.5px solid var(--secondary);
+  background: transparent;
+}
+
 .row[data-status='new'] .dot {
   border: 1.5px dashed var(--secondary);
 }

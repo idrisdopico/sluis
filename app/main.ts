@@ -251,6 +251,12 @@ ipcMain.handle('focus-window', async (_event, value: unknown): Promise<CliResult
   return { ok: result.ok, message: result.message };
 });
 
+ipcMain.handle('go-main', async (): Promise<CliResult> => {
+  const result = await runCli(['go', '0']);
+  if (result.ok) panel?.hide();
+  return { ok: result.ok, message: result.message };
+});
+
 // The smoke test starts the app as it normally runs, next to an installed copy, and plays a
 // fake open into a scratch folder instead of the real one.
 const smoke = process.env.SLUIS_SMOKE === 'overlay';

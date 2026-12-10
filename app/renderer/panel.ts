@@ -1,5 +1,6 @@
 import type { TabStatus, TabView, TabWindow } from '../../src/domains/status';
 
+import { MAIN_WORKSPACE } from '../../src/domains/workspace/open-plan';
 import { ticketFromPaste } from '../../src/domains/workspace/ticket-key';
 
 import type { SluisBridge } from '../bridge';
@@ -17,6 +18,7 @@ const sluis = bridge();
 type Row =
   | { kind: 'tab'; tab: TabView; position: number }
   | { kind: 'new'; ticket: string }
+  | { kind: 'main' }
   | { kind: 'window'; window: TabWindow; ticket: string };
 
 type Confirm = { ticket: string; warnings: string[] };
@@ -64,7 +66,8 @@ function rows(): Row[] {
   );
   const key = text.toUpperCase();
   const known = tabs.some(tab => tab.task.ticket === key);
-  return TICKET.test(key) && !known ? [{ kind: 'new', ticket: key }, ...withWindows] : withWindows;
+  const main: Row[] = needle === '' || MAIN_WORKSPACE.includes(needle) ? [{ kind: 'main' }] : [];
+  return [...(TICKET.test(key) && !known ? [{ kind: 'new' as const, ticket: key }] : []), ...main, ...withWindows];
 }
 
 function element<K extends keyof HTMLElementTagNameMap>(
@@ -129,7 +132,17 @@ function rowNode(row: Row, isSelected: boolean): HTMLLIElement {
   const main = element('div', 'main');
   const line = element('div', 'line');
   const side = element('div', 'side');
-  if (row.kind === 'new') {
+  if (row.kind === 'main') {
+    item.dataset.status = 'main';
+    if (here === MAIN_WORKSPACE) {
+      item.classList.add('current');
+      item.setAttribute('aria-current', 'true');
+      line.append(eyeIcon());
+    }
+    line.append(element('span', 'key', 'Main'), element('span', 'title', 'Your own workspace'));
+    main.append(line, element('div', 'detail', 'Everything outside a ticket'));
+    side.append(element('span', 'hint', '⌥0'));
+  } else if (row.kind === 'new') {
     item.dataset.status = 'new';
     line.append(element('span', 'key', row.ticket), element('span', 'title', 'Open new tab'));
     main.append(line, element('div', 'detail', 'Sets up a workspace, a terminal and the ticket'));
@@ -203,7 +216,7 @@ async function focusWindow(id: string): Promise<void> {
 function showWindows(show: boolean): boolean {
   const all = rows();
   const row = all[selected];
-  if (row === undefined || row.kind === 'new') return false;
+  if (row === undefined || row.kind === 'new' || row.kind === 'main') return false;
   const ticket = row.kind === 'tab' ? row.tab.task.ticket : row.ticket;
   if (!show && expanded === undefined) return false;
   if (show && (row.kind === 'window' || expanded === ticket)) return false;
@@ -219,6 +232,11 @@ async function openSelected(): Promise<void> {
   if (row === undefined || opening) return;
   if (row.kind === 'window') {
     await focusWindow(row.window.id);
+    return;
+  }
+  if (row.kind === 'main') {
+    const result = await sluis.goMain();
+    if (!result.ok) say(result.message, true);
     return;
   }
   const ticket = row.kind === 'new' ? row.ticket : row.tab.task.ticket;

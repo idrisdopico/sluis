@@ -1,7 +1,7 @@
 # Test plan
 
 What Sluis must do, which automated test proves it, and what is only checked by hand.
-Written from the code as it stands on 2026-12-10 (350 tests, `pnpm check` green).
+Written from the code as it stands on 2026-12-10, up to "group tabs by kind in the panel" (351 tests, green).
 
 How to read it:
 
@@ -42,7 +42,7 @@ Must hold: a tool call on stdin gives exit 0 (allowed) or exit 2 with a reason o
 - Not covered: the exit codes, `notebook_path`, the protected path list, finding the repo root from `dist/`. Unreadable stdin exits 1, which Claude Code does not treat as a block; so does a `dist/hook.mjs` that Node cannot load.
 - Manual (no windows, safe to run now):
     1. `printf '{"tool_name":"Bash","cwd":"/tmp","tool_input":{"command":"git push origin main"}}' | node dist/hook.mjs; echo $?`
-    2. Expected: `Sluis gate: Pushing to the base branch 'main' is never allowed. …` and `2`.
+    2. Expected: `Sluis gate: Pushing to the base branch 'main' is never allowed. Do not look for another way to do this.` and `2`.
     3. Same with `"command":"ls"`. Expected: no output, `0`.
     4. `echo nonsense | node dist/hook.mjs; echo $?`. Expected: `could not read the tool call` and `1`.
 
@@ -72,7 +72,7 @@ Must hold: a change under a protected path needs `protectedEdit`, reusable for 3
 Must hold: a shell command that can write a protected path needs `protectedEdit`. Reading stays free.
 
 - Covered: `test/gate/shell-writes.test.ts`, "decide: shell commands that change protected files" (`needs the developer: %s`, `leaves reading and ordinary work alone: %s`, "lets a change through on a fresh protectedEdit approval"); `test/gate/shell-grammar.test.ts` (`sees the protected write in: %s`, `sees a relative protected path from the repo root: %s`, "still blocks fixing files in a protected folder").
-- Not covered: reading that the gate takes for a write. Seen during this audit: `for f in architecture.js; do cat "$f"; done` is blocked, because `for` is not a known keyword and its word list counts as arguments that may be written. The same holds for readers that are not on the list (`awk`, `sort`, `cut`, `nl`). It fails closed, so it costs time, not safety.
+- Not covered: reading that the gate takes for a write. Seen during this audit: `for f in architecture.js; do cat "$f"; done` is blocked, because `for` is not a known keyword and its word list counts as arguments that may be written. The same holds for readers that are not on the list (`awk`, `sort`, `cut`, `nl`). Reading the hooks path (`git config core.hooksPath`) is denied as skipping hooks, because any word that starts with `core.hookspath` counts. All of these fail closed, so they cost time, not safety.
 - Not covered: a write that names no protected path (`git reset --hard`, `git checkout <old> -- .`, `pnpm build` writing `dist/`). The gate reads text; decision 2026-12-08 accepts this.
 
 ### G6. Shell grammar and commands the gate cannot read
@@ -190,9 +190,9 @@ Must hold: `go n` goes to the tab at place n of the list, `go 0` to main, and op
 
 ### H9. The tab list and its status
 
-Must hold: waiting first, then failed, working, done. The flow's own failure, question or done wins over the agent's hooks. Each tab carries its windows and whether it is the current one.
+Must hold: tickets first, then ideas, then sessions; within each kind waiting first, then failed, working, done. The flow's own failure, question or done wins over the agent's hooks. Each tab carries its windows and whether it is the current one.
 
-- Covered: `test/hub/domains.test.ts`, "viewTabs" (four tests). `test/hub/hub.test.ts`: "lists opened tabs with their live status", "lists the windows on each tab's workspace, and none from other workspaces", "marks the tab whose workspace is focused as the current one". `test/hub/progress.test.ts` (all). `test/hub/alfred.test.ts` (all). `test/hub/aerospace.test.ts`, "parseWindows".
+- Covered: `test/hub/domains.test.ts`, "viewTabs" (five tests, among them "keeps tickets together, then ideas, then sessions, each in status order"). `test/hub/hub.test.ts`: "lists opened tabs with their live status", "lists the windows on each tab's workspace, and none from other workspaces", "marks the tab whose workspace is focused as the current one". `test/hub/progress.test.ts` (all). `test/hub/alfred.test.ts` (all). `test/hub/aerospace.test.ts`, "parseWindows".
 - Not covered: the three output modes of `sluis tabs` in `src/cli/main.ts`. AeroSpace not running (the command fails; the app keeps its last list). Note: `AGENTS.md` says `tabs --alfred` reads local files only; it now asks AeroSpace twice.
 
 ### H10. session-context (SessionStart hook)
@@ -276,10 +276,10 @@ Must hold: it appears on the screen with the pointer, on the workspace you are o
 
 ### A3. The panel's rows
 
-Must hold: an empty search (or the prefix alone) shows Main, every tab, and "New session". A ticket key without a tab offers "Open new tab" first. Other text of 3 characters or more offers "New ticket" last, then "New session". A paste leaves only the key found in it.
+Must hold: an empty search (or the prefix alone) shows Main, every tab under a header for its kind (Tickets, Ideas, Sessions), and "New session" in its own list at the bottom, which stays in place while the tabs scroll. A ticket key without a tab offers "Open new tab" first. Other text of 3 characters or more adds "New ticket" below the matches. "New session" is always the last row in the selection order. A paste leaves only the key found in it.
 
-- Covered: `ticketFromPaste` (`test/hub/domains.test.ts`, "ticketFromPaste").
-- Not covered: `rows()` in `app/renderer/panel.ts`. The selection is an index, so it points at another tab when a refresh reorders the list. A search without a match leaves "New ticket" as the first row, so ⏎ starts an agent.
+- Covered: `ticketFromPaste` (`test/hub/domains.test.ts`, "ticketFromPaste"); the order of the kinds (H9).
+- Not covered: `rows()`, `withGroupHeaders` and the split over two lists in `app/renderer/panel.ts`. The selection is an index, so it points at another tab when a refresh reorders the list. A search without a match leaves "New ticket" as the first row, so ⏎ starts an agent.
 - Manual:
     1. Type part of an open tab's title. Expected: that tab first, "New ticket" and "New session" below it.
     2. Paste a ticket link. Expected: only the key in the field.
@@ -292,8 +292,8 @@ Must hold: ⏎ and a click do the same on every kind of row. → shows a tab's w
 - Covered: the smoke test checks the kept search (`app/smoke.ts`, "panel after a failed open").
 - Not covered: every key and click handler in `app/renderer/panel.ts`. A click was dead until 2026-12-10 and no test would have shown it. ⌘⌫ followed quickly by ⏎ opens instead of closing (the check takes about a second). A CLI call that hits the 60 second limit comes back with an empty message.
 - Manual:
-    1. Click a tab's row. Expected: the panel hides and you are on that tab.
-    2. Click "Main". Expected: you are on `main`.
+    1. Click a tab's row. Expected: the panel hides and you are on that tab. Click a group header. Expected: nothing happens.
+    2. Click "Main". Expected: you are on `main`. Open the panel again and click "New session" at the bottom. Expected: a new session tab (H7).
     3. Select a tab, press →, select a window, ⏎. Expected: that window has focus.
     4. Select a tab, ⌘⌫. Expected: red row, "Close this tab and all its windows?", any warnings. Esc. Expected: row back to normal, tab still open.
     5. Type `ABC-99999` (no such ticket), ⏎. Expected: no overlay, the panel stays, red text "ABC-99999 was not found in the tracker. Check the key.", the field still holds the key.
@@ -311,7 +311,7 @@ Must hold: every new open shows it, whoever started it. Nothing shows until the 
 Must hold: the title names where you are and how many tabs need you. One notification per tab that starts needing you, none for the tab you are on, none at start. A click goes to the tab.
 
 - Covered: `test/hub/tray-title.test.ts` (eight tests).
-- Not covered: `refresh`, `announce` and `watchFocus` in `app/main.ts`. Refreshes can overlap when the CLI is slow. A click runs `sluis open`, so a click for a tab that was closed meanwhile opens it anew. A stop is announced a second time when Claude Code's idle notice changes the detail text.
+- Not covered: `refresh`, `announce` and `watchFocus` in `app/main.ts`. Refreshes can overlap when the CLI is slow. A click runs `sluis open`, so a click for a tab that was closed meanwhile opens it anew. A stop can be announced a second time, when the agent's later idle notice changes the detail text.
 - Manual:
     1. Menu → Send Test Notification. Expected: a banner "Sluis can reach you".
     2. Let an agent stop in a tab you are not on. Expected: one banner "ABC-1 needs you"; the tray count goes up within 3 seconds. Click it. Expected: you are on that tab, no new window.
@@ -368,8 +368,8 @@ Must hold: build, smoke test, package, quit the old app, replace it, sign it as 
 Must hold: every commit and push runs `pnpm check` on the files on disk.
 
 - Covered: by use. `test/hub/git-worktree.test.ts` clears `GIT_*` so it passes inside the hook.
-- Not covered: `test/hub/git-repository.test.ts` does not clear `GIT_*`; it passes today because it always uses `git -C`.
-- Manual: `git config core.hooksPath`. Expected: `.githooks`.
+- Not covered: `test/hub/git-repository.test.ts` does not clear `GIT_*`, and the git adapters pass the environment on as it is. It passes inside the hook today; the same leak can reach it.
+- Manual, in your own terminal (the gate denies an agent this command, see G5): `git config core.hooksPath`. Expected: `.githooks`.
 
 ## Where the test fake differs from the real systems
 
@@ -394,11 +394,11 @@ Most valuable first. Each says how to test it.
 2. **Find a tab's terminal without its title (H2).** Have `openOnWorkspace` return the ids of the windows it saw appear and store them on the tab. Test: a strayed terminal with any title is brought back and no agent starts. Until then, add the failing case: a stray titled with the bare key.
 3. **An end for every overlay (A5, H3).** Move the run handling in `app/overlay.ts` into a pure reducer (events in, "show, update, close" out) next to `overlay-steps.ts`, with a rule that a run without a new line for N seconds closes. Test the reducer with `begin` and steps and no end. Add a smoke check: play a run without `done`, expect no overlay window after the limit.
 4. **Close after Move, in one piece (A8).** Extend `tabsToClose` to tell a stop from a question (the session file would need to keep which event it was) and test: a permission prompt after Move does not close the tab. Then extract `closeMovedTab` to take `runCli` and `notify` as arguments and test its three outcomes with fakes.
-5. **The panel as a pure function (A3, A4).** Move `rows()` and the key and click handling into `app/panel-model.ts`: state plus event in, state plus action out, no DOM. Test: click equals ⏎ for each row kind; the selection follows the ticket, not the index, across a reorder; ⏎ during a pending close check does nothing. The page then only renders and forwards.
+5. **The panel as a pure function (A3, A4).** Move `rows()` and the key and click handling into `app/panel-model.ts`: state plus event in, state plus action out, no DOM. Test: click equals ⏎ for each row kind, in both lists; a header is never a row; the selection follows the ticket, not the index, across a reorder; ⏎ during a pending close check does nothing. The page then only renders and forwards.
 6. **The CLI end to end with a scratch home (G1, G8, H10, H11, H13, H16).** Spawn `tsx src/cli/main.ts` and `tsx src/cli/hook.ts` with `HOME` set to a temp folder and a stub `aerospace` script first on `PATH` (it prints canned JSON and logs its arguments). Test: exit codes of the hook, `session-event` is silent and exits 0 on broken input, `session-context` prints the hook JSON and writes the marker, `approve` refuses without a TTY, `close` refuses without a terminal, a bad config names the file.
 7. **Timeouts on every external call (H1, H5, H14, H15).** Give `execFileSync` in the adapters a timeout and a plain message. Test with a stub command that sleeps: the open fails with that message, closes its windows and writes `failed`. Make the settle wait in `openOnWorkspace` injectable and test the path where no window appears.
 8. **State files at the end of a tab (H2, H6, H7).** Test: after a tab is dropped because its windows are gone, no session file is left for it; a reused `SESSION-1` starts as "Ready for your first message"; after adoption the context file names the ticket.
 9. **The Move window (A7).** Add `SLUIS_SMOKE=ask`: post a fake request into a scratch asks folder, expect the window, answer through the page, expect the answer file. Take the "from" state from the tracker instead of fixed text. Add a short delay before ⏎ counts, and test it in the page model.
 10. **Close reports what it closed (H12).** After closing, count the windows that are left; keep the tab and say so when any remain. Test with the stateful fake's refusing window. Fix the message for a session in the same change, with a test per tab kind.
-11. **Gate: reading that is blocked (G5).** With approval for the gate change: add `for f in dist/hook.mjs; do cat "$f"; done` and an `awk` read to the "leaves reading and ordinary work alone" table.
+11. **Gate: reading that is blocked (G5).** With approval for the gate change: add `for f in dist/hook.mjs; do cat "$f"; done`, an `awk` read and `git config --get core.hooksPath` to the "leaves reading and ordinary work alone" table.
 12. **One switch at a time (H8).** A lock file around `switchToWorkspace`; a second switch waits or gives way. Test with two calls and a fake that fails when focus commands interleave.

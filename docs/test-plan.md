@@ -476,13 +476,24 @@ AeroSpace lists the bar as a window on the workspace you are on. The hub reads t
 | B38 | Close the bar's window with `aerospace close --window-id <id>` | A new bar shows within 3 s | pass 2026-12-10 |
 | B39 | Let the Mac sleep, then wake it | Every window is still on the workspace it was on | failed once 2026-12-10: every window of main was on a tab's workspace after a wake; cause not found, not shown to be Sluis |
 
-#### Tests to add, most valuable first
+#### Automated checks for the bar
 
-1. **Done 2026-12-10:** the AeroSpace adapter leaves the app's own windows out (B12 to B15), tested in `test/hub/aerospace.test.ts`.
-2. **A live check as a script** (B8, B9, B35). It switches ten times, times each switch, and fails above 0.2 s or when the bar is off screen at the end. It takes the screen for about 20 s, so it is not part of `pnpm check`.
-3. **More in the smoke run** (B20, B23, B25). Send ten tabs and read the "+N" chip; send the notch layout and read the note; click a tab and read which ticket the page asked to open.
-4. **A tab click with the panel open** (B27). Only the real app shows it: the fix is one line in `app/main.ts` without a test.
-5. **Wide letters in the width estimate** (B20). A model test with a ticket key of wide letters, compared with a measured width.
+- **`pnpm check`:** the unit tests listed above.
+- **The smoke run** (`pnpm smoke:app`, part of every install), on the real page:
+    - the tabs it is sent and a running clock;
+    - 30 tabs with wide letters: all accounted for, "+N" shown, nothing cut off (B20);
+    - what a waiting tab asks is on screen (B17, B25);
+    - a click on a tab asks for that ticket and hides an open panel first (B23, B27);
+    - a bar whose window was closed comes back with its tabs (B38).
+- **`pnpm bar:check`**, against the running app and the real AeroSpace. It switches workspaces for about 20 seconds, so run it by hand after a change to the bar:
+    - ten switches in a row, each under 0.2 s (B8, B9);
+    - the bar is on the workspace you are on after them, and after each single switch (B6, B7);
+    - the bar comes back after `aerospace close` on its window (B38);
+    - the app still runs.
+
+Each smoke check was broken once on purpose: without the panel hide, without the bar's return, and with a width estimate that is too small.
+
+Still by hand: the system menu bar (B32, the rule itself is unit-tested), closing a real tab (B12, B15, they start an agent), and everything marked "not run".
 
 ## Where the test fake differs from the real systems
 

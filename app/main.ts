@@ -176,6 +176,7 @@ function togglePanel(): void {
 let lastTabs: TabView[] | undefined;
 // The smoke test draws its own tabs in the bar, not the ones on this machine.
 let smokeBarTabs: TabView[] | undefined;
+const smokeOpens: string[] = [];
 let focused: string | undefined;
 
 function updateTray(): void {
@@ -433,6 +434,10 @@ ipcMain.handle('open', async (event, value: unknown): Promise<CliResult> => {
   // From the bar while the panel is open: the panel keeps the focus (the bar never takes it)
   // and, being a window on the workspace you leave, pulls you back there after the switch.
   if (event.sender === live(bar)?.webContents) panel?.hide();
+  if (smoke) {
+    smokeOpens.push(ticket);
+    return { ok: true, message: '' };
+  }
   const result = await runCli(['open', ticket]);
   if (result.ok) panel?.hide();
   else await afterFailedOpen(ticket);
@@ -536,6 +541,7 @@ if (!smoke && !app.requestSingleInstanceLock()) {
         asks,
         asksDir,
         bar: () => bar,
+        opens: () => smokeOpens,
         showBarTabs: tabs => {
           smokeBarTabs = tabs;
           sendBar();

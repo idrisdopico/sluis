@@ -34,6 +34,8 @@ type SmokeApp = {
   asksDir: string;
   bar: () => BrowserWindow | undefined;
   showBarTabs: (tabs: TabView[]) => void;
+  // The tickets the pages asked to open; the smoke run opens none of them for real.
+  opens: () => string[];
 };
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -123,10 +125,84 @@ async function barShowsTabs({ bar, showBarTabs }: SmokeApp): Promise<Check> {
   return { ...check, shown };
 }
 
+const pillKeys = `[...document.querySelectorAll('#tabs .pill:not(.more) .key')].map(k => k.textContent)`;
+
+// More tabs than fit, with wide letters: the rest goes into "+N" and nothing is cut off.
+async function barOverflows({ bar, showBarTabs }: SmokeApp): Promise<Check> {
+  const check = { name: 'top bar with too many tabs', expected: 'all 30 accounted for | "+N" shown | nothing cut off' };
+  const window = bar();
+  if (window === undefined) return { ...check, shown: 'no bar window' };
+  showBarTabs(Array.from({ length: 30 }, (_, index) => barTab(`WWWW-${1000 + index}`, 'working', 'Building')));
+  await wait(500);
+  const shown = await ask(
+    window,
+    `(() => {
+      const tabs = document.getElementById('tabs');
+      const more = tabs.querySelector('.pill.more .key');
+      const hidden = more === null ? 0 : Number(more.textContent.slice(1));
+      const edge = tabs.getBoundingClientRect().right;
+      const cut = [...tabs.children].some(child => child.getBoundingClientRect().right > edge + 0.5);
+      return [
+        ${pillKeys}.length + hidden === 30 ? 'all 30 accounted for' : ${pillKeys}.length + ' shown, ' + hidden + ' hidden',
+        more !== null && hidden > 0 ? '"+N" shown' : 'no "+N"',
+        cut ? 'a tab is cut off' : 'nothing cut off',
+      ].join(' | ');
+    })()`,
+  );
+  return { ...check, shown };
+}
+
+// What a waiting tab asks is on screen, on the tab or beside the clock.
+async function barShowsTheNote({ bar, showBarTabs }: SmokeApp): Promise<Check> {
+  const check = { name: 'top bar, what a tab asks', expected: 'Approve the plan' };
+  const window = bar();
+  if (window === undefined) return { ...check, shown: 'no bar window' };
+  showBarTabs([barTab('ABC-1', 'working', 'Building'), barTab('ABC-2', 'waiting', 'Approve the plan')]);
+  await wait(500);
+  return { ...check, shown: await ask(window, `[...document.querySelectorAll('.note')].map(n => n.textContent).join(',') || 'no note'`) };
+}
+
+// A click on a tab asks for that ticket, and an open panel goes away first: the bar never
+// takes the focus, so the panel would keep it and pull you back.
+async function barClickSwitches({ bar, panel, opens }: SmokeApp): Promise<Check> {
+  const check = { name: 'top bar, a click with the panel open', expected: 'asked for ABC-2 | panel hidden' };
+  const window = bar();
+  const shownPanel = panel();
+  if (window === undefined || shownPanel === undefined) return { ...check, shown: 'no bar or panel window' };
+  shownPanel.show();
+  await wait(300);
+  await ask(window, `(() => { [...document.querySelectorAll('#tabs .pill')].find(p => p.textContent.includes('ABC-2')).click(); return ''; })()`);
+  await wait(500);
+  return { ...check, shown: `asked for ${opens().at(-1) ?? 'nothing'} | panel ${shownPanel.isVisible() ? 'still shown' : 'hidden'}` };
+}
+
+// Something else closes the bar's window (a close command, a tab's close): a new one shows.
+async function barComesBack({ bar }: SmokeApp): Promise<Check> {
+  const check = { name: 'top bar after its window was closed', expected: 'a new bar with ABC-1,ABC-2' };
+  const old = bar();
+  if (old === undefined) return { ...check, shown: 'no bar window' };
+  old.destroy();
+  for (let attempt = 0; attempt < 15; attempt += 1) {
+    await wait(200);
+    const next = bar();
+    if (next !== undefined && next !== old && !next.isDestroyed() && next.isVisible()) {
+      await wait(500);
+      return { ...check, shown: `a new bar with ${await ask(next, `${pillKeys}.join(',')`)}` };
+    }
+  }
+  return { ...check, shown: 'no new bar within 3 s' };
+}
+
 // Starts from the app as it normally runs: its panel shows at start-up, an open arrives later.
 export async function smokeApp(target: SmokeApp): Promise<void> {
   await wait(STARTUP_MS);
-  const checks = [await overlayShowsSteps(target), await panelKeepsSearch(target), await moveWindowAnswers(target), await barShowsTabs(target)];
+  const checks = [await overlayShowsSteps(target), await panelKeepsSearch(target), await moveWindowAnswers(target),
+    await barShowsTabs(target),
+    await barOverflows(target),
+    await barShowsTheNote(target),
+    await barClickSwitches(target),
+    await barComesBack(target),
+  ];
   for (const { name, shown, expected } of checks) {
     const ok = shown === expected;
     process.stdout.write(`${ok ? 'ok' : 'FAILED'} smoke test, ${name}: ${shown}\n`);

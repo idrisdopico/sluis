@@ -94,6 +94,12 @@ function isReadOnly(words: readonly string[]): boolean {
   return READ_ONLY_GIT.has(words[i] ?? '');
 }
 
+// The name counts only as whole path segments: '.sluis' in 'local.sluis.app' is not the folder.
+function namesPath(code: string, form: string): boolean {
+  const escaped = form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![\\w.-])${escaped}(?![\\w.-])`).test(code);
+}
+
 function mentions(code: string, dir: string, protectedPaths: readonly string[]): string | undefined {
   // Code can spell the home folder any way it likes (~, $HOME, process.env.HOME,
   // os.homedir()), so a path under home matches on the part after it. Code run above a
@@ -103,7 +109,7 @@ function mentions(code: string, dir: string, protectedPaths: readonly string[]):
     const relative = path.relative(dir, protectedPath);
     const forms = [protectedPath.startsWith(home) ? protectedPath.slice(home.length) : protectedPath];
     if (relative !== '' && !relative.startsWith('..')) forms.push(relative);
-    return isInside(dir, protectedPath) || forms.some(form => code.includes(form));
+    return isInside(dir, protectedPath) || forms.some(form => namesPath(code, form));
   });
 }
 

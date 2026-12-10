@@ -42,6 +42,8 @@ describe('decide: shell commands that change protected files', () => {
     `python3 -c "open('~/.sluis/gate.json', 'w')"`,
     `node -e "require('fs').writeFileSync(process.env.HOME + '/.sluis/gate.json', '')"`,
     'bash -c "echo x > ~/.sluis/a.json"',
+    `node -e "require('fs').rmSync(require('path').join(require('os').homedir(), '.sluis'), { recursive: true })"`,
+    `python3 -c "import pathlib; (pathlib.Path.home() / '.sluis/gate.json').write_text('')"`,
     'dd if=/tmp/x of=/sluis/dist/hook.mjs',
   ])('needs the developer: %s', command => {
     expect(decide(bash(command), context())).toEqual({
@@ -60,6 +62,8 @@ describe('decide: shell commands that change protected files', () => {
     'echo done > /tmp/out.txt',
     'pnpm test 2>&1 | tail -5',
     'D=/tmp/scratch; echo x > $D/out.txt',
+    `node -e "console.log(apps.find(app => app.id === 'local.sluis.app'))"`,
+    `python3 -c "print(open('/tmp/x').read().replace('.sluis-old', ''))"`,
   ])('leaves reading and ordinary work alone: %s', command => {
     expect(decide(bash(command), context())).toEqual({ allowed: true });
   });

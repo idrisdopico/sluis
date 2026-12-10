@@ -7,8 +7,13 @@ const ID = /^[A-Za-z0-9-]+$/;
 
 function isRequest(value: unknown): value is AskRequest {
   if (typeof value !== 'object' || value === null) return false;
-  const { id, gate, subject, action, expiresAt } = value as Record<string, unknown>;
-  return [id, gate, subject, action, expiresAt].every(field => typeof field === 'string') && ID.test(String(id));
+  const { id, gate, subject, action, pid } = value as Record<string, unknown>;
+  return (
+    [id, gate, subject, action].every(field => typeof field === 'string') &&
+    ID.test(String(id)) &&
+    typeof pid === 'number' &&
+    Number.isInteger(pid)
+  );
 }
 
 function readJson(file: string): unknown {
@@ -55,7 +60,7 @@ export function createFileAsks(dir: string): AskChannel {
         .filter(name => name.endsWith('.json'))
         .map(name => readJson(path.join(dir, name)))
         .filter(isRequest)
-        .filter(request => !fs.existsSync(answerFile(request.id)));
+        .filter(request => isAlive(request.pid) && !fs.existsSync(answerFile(request.id)));
     },
     answer: (id, answer) => {
       if (!ID.test(id) || !fs.existsSync(requestFile(id))) return;

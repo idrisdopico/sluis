@@ -17,7 +17,7 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-const request = { id: 'r-1', gate: 'handoff', subject: 'ABC-1', action: 'Handing ABC-1 off for review', expiresAt: '2026-12-10T12:05:00Z' };
+const request = { id: 'r-1', gate: 'handoff', subject: 'ABC-1', action: 'Handing ABC-1 off for review', pid: process.pid };
 
 describe('file asks', () => {
   it('shows a posted request until it is answered, then gives the answer', () => {
@@ -51,6 +51,13 @@ describe('file asks', () => {
     expect(asks.listening()).toBe(false);
   });
 
+  it('no longer asks a request whose gate was stopped', () => {
+    const asks = createFileAsks(dir);
+    asks.post({ ...request, pid: 2 ** 22 + 12345 });
+
+    expect(asks.pending()).toEqual([]);
+  });
+
   it('refuses an id that could name a file outside the folder', () => {
     expect(() => createFileAsks(dir).post({ ...request, id: '../x' })).toThrow('Not a request id');
   });
@@ -72,11 +79,16 @@ describe('askInApp', () => {
     expect(fs.readdirSync(dir)).toEqual(['app.pid']);
   });
 
-  it('gives up when nobody answers in time', () => {
+  it('stops waiting when the app quits before an answer', () => {
     const asks = createFileAsks(dir);
     asks.listen(process.pid);
+    const post = asks.post.bind(asks);
+    asks.post = posted => {
+      post(posted);
+      asks.listen(2 ** 22 + 12345);
+    };
 
-    expect(askInApp(asks, ask, 300)).toBe('timeout');
+    expect(askInApp(asks, ask)).toBe('gone');
     expect(fs.readdirSync(dir)).toEqual(['app.pid']);
   });
 

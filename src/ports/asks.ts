@@ -3,7 +3,8 @@ export type AskRequest = {
   gate: string;
   subject: string;
   action: string;
-  expiresAt: string;
+  // The waiting gate's process: a request whose gate is gone is no longer asked.
+  pid: number;
 };
 
 export type AskAnswer = 'yes' | 'no';

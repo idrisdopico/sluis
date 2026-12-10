@@ -7,14 +7,8 @@ export type AskShown = {
   state: string;
 };
 
-export function timeLeft(expiresAt: string, now: number): string {
-  const seconds = Math.max(0, Math.ceil((new Date(expiresAt).getTime() - now) / 1000));
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-}
-
-// The oldest request first: the agent that asked first has waited longest.
-export function nextAsk(pending: readonly AskRequest[], now: number): AskRequest | undefined {
-  return pending
-    .filter(request => new Date(request.expiresAt).getTime() > now)
-    .sort((a, b) => a.expiresAt.localeCompare(b.expiresAt))[0];
+// The oldest request first: the agent that asked first has waited longest. Ids start with
+// the time they were made.
+export function nextAsk(pending: readonly AskRequest[]): AskRequest | undefined {
+  return [...pending].sort((a, b) => a.id.localeCompare(b.id))[0];
 }

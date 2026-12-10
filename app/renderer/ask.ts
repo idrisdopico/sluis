@@ -1,5 +1,4 @@
 import type { AskShown } from '../ask-view';
-import { timeLeft } from '../ask-view';
 import type { SluisBridge } from '../bridge';
 
 function bridge(): SluisBridge {
@@ -18,13 +17,11 @@ const element = (id: string): HTMLElement => {
 };
 
 let current: AskShown | undefined;
-let timer: number | undefined;
 
 function answer(value: 'yes' | 'no'): void {
   if (current === undefined) return;
   const { request, ticket, state } = current;
   current = undefined;
-  window.clearInterval(timer);
   document.body.classList.add(value === 'yes' ? 'moved' : 'kept');
   element('eyebrow').textContent = value === 'yes' ? 'Moving · the agent carries on' : 'Not moved · the agent was told you said no';
   element('heading').textContent = value === 'yes' ? `${ticket} goes to ${state}` : `${ticket} stays where it is`;
@@ -43,12 +40,7 @@ sluis.onAsk(shown => {
   element('detail').textContent = `Asked by the agent in the ${shown.ticket} tab`;
   element('to').textContent = shown.state;
   element('yes').textContent = `Move to ${shown.state}`;
-  const tick = (): void => {
-    element('left').textContent = `The agent waits for you · ${timeLeft(shown.request.expiresAt, Date.now())} left`;
-  };
-  tick();
-  window.clearInterval(timer);
-  timer = window.setInterval(tick, 1000);
+  element('left').textContent = 'The agent waits for you';
   element('yes').focus();
 });
 

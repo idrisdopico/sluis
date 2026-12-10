@@ -16,7 +16,7 @@ export type ToolCall = {
 // Gates the developer can answer with a button in the Sluis app instead of a terminal.
 const ASKABLE: readonly Gate[] = ['handoff'];
 
-export type AskOutcome = 'yes' | 'no' | 'timeout';
+export type AskOutcome = 'yes' | 'no' | 'gone';
 
 export type GateContext = CommandContext & {
   // Undefined when the app is not there to ask; the gate then asks for `sluis approve`.
@@ -61,7 +61,7 @@ function blocked(action: string, gate: Gate, subject: string): Decision {
 }
 
 function refused(action: string, answer: Exclude<AskOutcome, 'yes'>): Decision {
-  const what = answer === 'no' ? 'said Not now to' : 'did not answer, in time,';
+  const what = answer === 'no' ? 'said Not now to' : 'closed Sluis without answering';
   return {
     allowed: false,
     reason:

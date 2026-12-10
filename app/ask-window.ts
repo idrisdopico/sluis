@@ -72,11 +72,11 @@ export function watchAsks({ env, titleOf, handoffState }: Options): void {
   const check = (): void => {
     const pending = asks.pending();
     if (shown !== undefined) {
-      // The gate took the request away: it ran out, or the agent's session ended.
+      // The gate took the request away, or it was stopped: the agent was interrupted.
       if (!answered && !pending.some(request => request.id === shown)) close();
       return;
     }
-    const request = nextAsk(pending, Date.now());
+    const request = nextAsk(pending);
     if (request === undefined) return;
     shown = request.id;
     show({ request, ticket: request.subject, title: titleOf(request.subject), state: handoffState() });

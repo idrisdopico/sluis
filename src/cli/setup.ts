@@ -15,27 +15,24 @@ const home = path.join(os.homedir(), '.sluis');
 const approvalsDir = path.join(home, 'approvals');
 export const asksDir = path.join(home, 'asks');
 
-// The hook's own timeout in ~/.claude/settings.json must stay above this wait.
-export const ASK_WAIT_MS = 5 * 60_000;
 const ASK_POLL_MS = 250;
 
+// Waits as long as the developer takes; only quitting the app ends it without an answer.
+// The hook's timeout in ~/.claude/settings.json is set far above any real wait.
 export function askInApp(
   asks: AskChannel,
   { gate, subject, action }: { gate: Gate; subject: string; action: string },
-  waitMs = ASK_WAIT_MS,
 ): AskOutcome | undefined {
   if (!asks.listening()) return undefined;
   const id = `${Date.now()}-${process.pid}`;
-  const deadline = Date.now() + waitMs;
-  asks.post({ id, gate, subject, action, expiresAt: new Date(deadline).toISOString() });
+  asks.post({ id, gate, subject, action, pid: process.pid });
   try {
-    while (Date.now() < deadline) {
+    for (;;) {
       const answer = asks.answerOf(id);
       if (answer !== undefined) return answer;
-      if (!asks.listening()) return 'timeout';
+      if (!asks.listening()) return 'gone';
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ASK_POLL_MS);
     }
-    return asks.answerOf(id) ?? 'timeout';
   } finally {
     asks.withdraw(id);
   }

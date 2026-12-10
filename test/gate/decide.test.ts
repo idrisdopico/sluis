@@ -55,7 +55,7 @@ describe('decide: commands that stay automatic', () => {
 });
 
 describe('decide: asking the developer in the Sluis app', () => {
-  const asking = (answer: 'yes' | 'no' | 'timeout' | undefined) => {
+  const asking = (answer: 'yes' | 'no' | 'gone' | undefined) => {
     const { context, bash } = setup();
     const asked: string[] = [];
     context.askDeveloper = (gate, subject, action) => {
@@ -72,17 +72,17 @@ describe('decide: asking the developer in the Sluis app', () => {
     expect(asked).toEqual(['handoff ABC-1: Handing ABC-1 off for review']);
   });
 
-  it('blocks it when they press Not now or do not answer in time, and says which', () => {
+  it('blocks it when they press Not now or quit Sluis first, and says which', () => {
     const no = asking('no');
-    const late = asking('timeout');
+    const gone = asking('gone');
 
     expect(decide(no.bash('tracker handoff ABC-1'), no.context)).toMatchObject({
       allowed: false,
       reason: expect.stringContaining('said Not now'),
     });
-    expect(decide(late.bash('tracker handoff ABC-1'), late.context)).toMatchObject({
+    expect(decide(gone.bash('tracker handoff ABC-1'), gone.context)).toMatchObject({
       allowed: false,
-      reason: expect.stringContaining('did not answer'),
+      reason: expect.stringContaining('closed Sluis without answering'),
     });
   });
 

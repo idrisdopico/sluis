@@ -121,10 +121,8 @@ function sessionEvent(event: string | undefined): number {
     const field = (name: string): unknown => (typeof input === 'object' && input !== null ? Reflect.get(input, name) : undefined);
     const message = field('message');
     const hub = createHub(loadHubConfig());
-    recordSessionEvent(hub, file, event, {
-      ...(typeof message === 'string' ? { message } : {}),
-      subagent: typeof field('agent_id') === 'string',
-    });
+    // A background agent's tool run counts too: the ticket is worked on after the main agent stopped.
+    recordSessionEvent(hub, file, event, typeof message === 'string' ? { message } : {});
     const created = event === 'working' ? createdByTool(hub, field('tool_input'), field('tool_response')) : undefined;
     if (created !== undefined) adoptTicket(hub, file, created);
   } catch {

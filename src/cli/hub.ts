@@ -134,18 +134,17 @@ function sessionFile(hub: Hub, ticket: string): string {
 }
 
 // Written by the agent's Stop, Notification and UserPromptSubmit hooks in a tab.
-export type SessionEventDetails = { message?: string; subagent?: boolean };
+export type SessionEventDetails = { message?: string };
 
 export function recordSessionEvent(
   hub: Hub,
   contextFile: string,
   event: SessionEvent,
-  { message, subagent = false }: SessionEventDetails = {},
+  { message }: SessionEventDetails = {},
 ): void {
   const id = contextTicket(hub, contextFile);
   if (id === undefined) return;
   const ticket = tabTicket(hub, id);
-  if (event === 'working' && subagent && readSession(hub, ticket)?.message === undefined) return;
   const session: AgentSession = {
     waiting: event !== 'working',
     ...(event === 'asked' && message !== undefined && message !== '' ? { message: oneLine(message) } : {}),

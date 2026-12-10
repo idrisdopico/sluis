@@ -480,16 +480,19 @@ describe('recordSessionEvent', () => {
     openTab(hub, 'ABC-1');
 
     recordSessionEvent(hub, contextFile(), 'asked', { message: 'Claude needs your permission' });
-    recordSessionEvent(hub, contextFile(), 'working', { subagent: true });
+    recordSessionEvent(hub, contextFile(), 'working');
     expect(status(hub)).toEqual(['working', 'Building']);
   });
 
-  it('keeps a stopped tab waiting while a background agent goes on working', () => {
+  it('shows a stopped tab as working while a background agent goes on, until the agent stops again', () => {
     const { hub } = fakeHub('building', true);
     openTab(hub, 'ABC-1');
 
     recordSessionEvent(hub, contextFile(), 'stopped');
-    recordSessionEvent(hub, contextFile(), 'working', { subagent: true });
+    recordSessionEvent(hub, contextFile(), 'working');
+    expect(status(hub)).toEqual(['working', 'Building']);
+
+    recordSessionEvent(hub, contextFile(), 'stopped');
     expect(status(hub)).toEqual(['waiting', 'Claude stopped']);
   });
 

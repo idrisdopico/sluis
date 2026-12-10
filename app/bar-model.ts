@@ -45,8 +45,8 @@ type Tile = Omit<DockTile, 'groupStart'>;
 
 const URGENCY: readonly TabStatus[] = ['waiting', 'failed', 'working', 'done'];
 
-export const TILE_PX = 44;
-export const GAP_PX = 12;
+export const TILE_PX = 32;
+export const GAP_PX = 8;
 // A divider is 1 px with a gap below it.
 export const DIVIDER_PX = 1 + GAP_PX;
 

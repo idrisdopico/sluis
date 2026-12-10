@@ -17,7 +17,7 @@ const CLOCK_MS = 10000;
 // The room above and below the dock: the body's padding.
 const EDGE = 12;
 // A fanned-out card sits one tile and a gap further right than the one before it.
-const FAN_STEP = 52;
+const FAN_STEP = 40;
 const ICONS: Record<Exclude<DockKind, 'ticket'>, string> = {
   idea: 'M7.5 14.5h5M8.5 17h3M10 3a5 5 0 0 0-3 9c.6.5 1 1.2 1 2h4c0-.8.4-1.5 1-2a5 5 0 0 0-3-9Z',
   session: 'M4 6l4 4-4 4M10.5 14.5H16',
@@ -45,7 +45,7 @@ function svgNode(tag: string, attributes: Record<string, string>): SVGElement {
 
 function face(kind: DockKind, label: string): Node {
   if (kind === 'ticket') return document.createTextNode(label);
-  const icon = svgNode('svg', { width: '20', height: '20', viewBox: '0 0 20 20', 'aria-hidden': 'true' });
+  const icon = svgNode('svg', { width: '15', height: '15', viewBox: '0 0 20 20', 'aria-hidden': 'true' });
   icon.append(svgNode('path', { d: ICONS[kind] }));
   return icon;
 }
@@ -119,8 +119,8 @@ function moreNode(more: NonNullable<DockView['more']>): HTMLButtonElement {
 
 function batteryNode(level: Battery): SVGElement {
   const icon = svgNode('svg', {
-    width: '24',
-    height: '12',
+    width: '20',
+    height: '10',
     viewBox: '0 0 24 12',
     role: 'img',
     'aria-label': `Battery ${level.percent}%${level.charging ? ', charging' : ''}`,

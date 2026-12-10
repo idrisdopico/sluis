@@ -31,6 +31,7 @@ export type Action =
   | { type: 'open'; row: Row }
   | { type: 'close'; ticket: string }
   | { type: 'check'; ticket: string }
+  | { type: 'another'; ticket: string }
   | { type: 'hide' };
 
 export type Step = { state: PanelState; action?: Action; handled: boolean };
@@ -180,6 +181,13 @@ function startClose(state: PanelState): Step {
   return { state: { ...without(state, 'confirm'), checking: ticket }, action: { type: 'check', ticket }, handled: true };
 }
 
+// Another agent terminal, only in a ticket's tab: ideas and sessions of your own have no flow to share.
+function startAnother(state: PanelState): Step {
+  const row = selectedRow(state);
+  if (row?.kind !== 'tab' || row.tab.draft !== undefined) return { state, handled: true };
+  return { state: without(state, 'confirm'), action: { type: 'another', ticket: row.tab.task.ticket }, handled: true };
+}
+
 export function onKey(before: PanelState, { key, meta, caretAtEnd }: Key): Step {
   const state = { ...before, startOnCurrent: false };
   if (key === 'ArrowDown' || key === 'ArrowUp') {
@@ -194,6 +202,7 @@ export function onKey(before: PanelState, { key, meta, caretAtEnd }: Key): Step 
   }
   if (key === 'Enter') return enter(state);
   if (key === 'Backspace' && meta) return startClose(state);
+  if (key.toLowerCase() === 'n' && meta) return startAnother(state);
   if (key === 'Escape') return escape(state);
   return { state, handled: false };
 }

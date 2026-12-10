@@ -10,7 +10,7 @@ import { createFileTabStore } from '../adapters/tabs/file';
 import { createIterm, shellQuote } from '../adapters/terminal/iterm';
 import { createAerospace } from '../adapters/windows/aerospace';
 import { closeWarnings, statusOf, viewTabs } from '../domains/status';
-import type { AgentSession, TabView } from '../domains/status';
+import type { AgentSession, ExtraSession, TabView } from '../domains/status';
 import { taskFrom } from '../domains/task';
 import { MAIN_WORKSPACE, OPEN_STEPS, isTicketKey, planOpen } from '../domains/workspace';
 import type { OpenPlan, OpenStep, OpenStepId } from '../domains/workspace';
@@ -156,8 +156,9 @@ export function isSessionEvent(value: string | undefined): value is SessionEvent
   return value === 'stopped' || value === 'asked' || value === 'working';
 }
 
-function sessionFile(hub: Hub, ticket: string): string {
-  return path.join(hub.config.stateDir, 'sessions', `${ticket}.json`);
+// The first session of a tab is `ABC-1.json`; another one in the same tab is `ABC-1.2.json`.
+function sessionFile(hub: Hub, ticket: string, number = 1): string {
+  return path.join(hub.config.stateDir, 'sessions', number === 1 ? `${ticket}.json` : `${ticket}.${number}.json`);
 }
 
 // Written by the agent's Stop, Notification and UserPromptSubmit hooks in a tab.
@@ -168,25 +169,26 @@ export function recordSessionEvent(
   contextFile: string,
   event: SessionEvent,
   { message }: SessionEventDetails = {},
+  number = 1,
 ): void {
   const id = contextTicket(hub, contextFile);
   if (id === undefined) return;
   const ticket = tabTicket(hub, id);
   // The idle notice that follows a stop is an ask too: the turn it follows is still over.
-  const stopped = event === 'stopped' || (event === 'asked' && readSession(hub, ticket)?.stopped === true);
+  const stopped = event === 'stopped' || (event === 'asked' && readSession(hub, ticket, number)?.stopped === true);
   const session: AgentSession = {
     waiting: event !== 'working',
     ...(stopped ? { stopped: true as const } : {}),
     ...(event === 'asked' && message !== undefined && message !== '' ? { message: oneLine(message) } : {}),
   };
-  const file = sessionFile(hub, ticket);
+  const file = sessionFile(hub, ticket, number);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, `${JSON.stringify(session)}\n`);
 }
 
-function readSession(hub: Hub, ticket: string): AgentSession | undefined {
+function readSession(hub: Hub, ticket: string, number = 1): AgentSession | undefined {
   try {
-    const value: unknown = JSON.parse(fs.readFileSync(sessionFile(hub, ticket), 'utf8'));
+    const value: unknown = JSON.parse(fs.readFileSync(sessionFile(hub, ticket, number), 'utf8'));
     if (typeof value !== 'object' || value === null) return undefined;
     const { waiting, stopped, message } = value as Record<string, unknown>;
     if (typeof waiting !== 'boolean') return undefined;
@@ -331,8 +333,11 @@ function gatherWindows(hub: Hub, tab: StoredTab): number {
 
 // Every way a tab ends comes through here, so nothing of it is read by a later tab of that name.
 function forgetTab(hub: Hub, ticket: string): void {
+  const tab = hub.tabs.list().find(stored => stored.ticket === ticket);
   hub.tabs.remove(ticket);
-  fs.rmSync(sessionFile(hub, ticket), { force: true });
+  for (const number of [1, ...(tab?.sessions ?? []).map(session => session.number)]) {
+    fs.rmSync(sessionFile(hub, ticket, number), { force: true });
+  }
 }
 
 function liveTab(hub: Hub, ticket: string): StoredTab | undefined {
@@ -538,6 +543,48 @@ function startTab(hub: Hub, { ticket, title, url, plan, idea, free }: NewTab, re
     : `Opened ${ticket} on workspace ${plan.workspace}; nothing left for an agent to do.`;
 }
 
+const isSessionNumber = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 2;
+
+// The tab's other sessions whose terminal is still open on its workspace.
+function openSessions(tab: StoredTab, windows: readonly AppWindow[]): { number: number; terminalId: string }[] {
+  if (!openedSinceRestart(tab)) return [];
+  return (tab.sessions ?? []).flatMap(({ number, terminalId }) =>
+    isSessionNumber(number) && terminalId !== undefined && windows.some(window => window.id === terminalId && window.workspace === tab.workspace)
+      ? [{ number, terminalId }]
+      : [],
+  );
+}
+
+// Another agent terminal in a ticket's tab, next to the first: same workspace, folder and context.
+export function addSession(hub: Hub, ticket: string): string {
+  if (!isTicketKey(ticket)) throw new Error(`'${ticket}' is not a ticket key.`);
+  const unlock = lockOpen(hub, ticket);
+  try {
+    const tab = liveTab(hub, ticket);
+    if (tab === undefined) throw new Error(`${ticket} has no tab. Open it first: sluis open ${ticket}`);
+    if (tab.idea !== undefined || tab.free === true) throw new Error('Another session is only for a ticket\'s tab.');
+    const kept = openSessions(tab, hub.windows.windows());
+    const number = Math.max(1, ...kept.map(session => session.number)) + 1;
+    switchToWorkspace(hub, tab.workspace);
+    const contextFile = writeContext(hub, tab);
+    // A number used before may still have the last state of a closed terminal.
+    fs.rmSync(sessionFile(hub, ticket, number), { force: true });
+    const [terminalId] = openOnWorkspace(hub, hub.terminal.appName, tab.workspace, () =>
+      hub.terminal.openWindow({
+        dir: tab.dir,
+        title: `${ticket} ${oneLine(tab.title)}`,
+        command: hub.config.agentCommand,
+        env: { SLUIS_TICKET: ticket, SLUIS_CONTEXT: contextFile, SLUIS_SESSION: String(number) },
+      }),
+    );
+    if (terminalId === undefined) throw new Error(`The terminal for session ${number} of ${ticket} did not show up.`);
+    hub.tabs.save({ ...tab, sessions: [...kept, { number, terminalId }] });
+    return `Started session ${number} of ${ticket} on workspace ${tab.workspace}; ${agentName(hub)} is waiting for you.`;
+  } finally {
+    unlock();
+  }
+}
+
 export function progressFile(hub: Hub, ticket: string): string {
   return path.join(hub.config.stateDir, 'progress', `${ticket}.jsonl`);
 }
@@ -675,6 +722,7 @@ function withProgress(
 }
 
 const withSession = (session: AgentSession | undefined) => (session !== undefined ? { session } : {});
+const withExtraSessions = (extraSessions: ExtraSession[]) => (extraSessions.length > 0 ? { extraSessions } : {});
 
 export function listTabs(hub: Hub): TabView[] {
   const windows = hub.windows.windows();
@@ -686,6 +734,14 @@ export function listTabs(hub: Hub): TabView[] {
       workspace: tab.workspace,
       ...(tab.idea !== undefined ? { draft: 'idea' as const } : tab.free === true ? { draft: 'session' as const } : {}),
       ...withSession(readSession(hub, tab.ticket)),
+      ...(tab.terminalId !== undefined && openedSinceRestart(tab) ? { terminalId: tab.terminalId } : {}),
+      ...withExtraSessions(
+        openSessions(tab, windows).map(({ number, terminalId }) => ({
+          number,
+          windowId: terminalId,
+          ...withSession(readSession(hub, tab.ticket, number)),
+        })),
+      ),
       windows: windows
         .filter(window => window.workspace === tab.workspace)
         .map(({ id, app, title }) => ({ id, app, title })),

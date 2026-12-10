@@ -171,7 +171,7 @@ function render(): void {
   hints.replaceChildren(
     ...(state.confirm !== undefined
       ? [hint(`⏎ Close ${state.confirm.ticket}`), hint('esc Keep it open')]
-      : [hint('⏎ Open'), hint(state.expanded !== undefined ? '← Hide windows' : '→ Windows'), hint('⌘⌫ Close tab'), hint('↑↓ Select'), hint('⌥0 Main'), hint('esc Hide')]),
+      : [hint('⏎ Open'), hint(state.expanded !== undefined ? '← Hide windows' : '→ Windows'), hint('⌘N Another session'), hint('⌘⌫ Close tab'), hint('↑↓ Select'), hint('⌥0 Main'), hint('esc Hide')]),
   );
 }
 
@@ -236,6 +236,7 @@ function perform(action: Action | undefined): void {
   if (action.type === 'open') void open(action.row);
   else if (action.type === 'close') void close(action.ticket);
   else if (action.type === 'check') void check(action.ticket);
+  else if (action.type === 'another') void sluis.another(action.ticket);
   else sluis.hide();
 }
 

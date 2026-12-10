@@ -21,6 +21,7 @@ export type SluisBridge = {
   session: (text: string) => Promise<CliResult>;
   closeCheck: (ticket: string) => Promise<string[]>;
   close: (ticket: string) => Promise<CliResult>;
+  another: (ticket: string) => Promise<CliResult>;
   focusWindow: (id: string) => Promise<CliResult>;
   goMain: () => Promise<CliResult>;
   hide: () => void;

@@ -8,9 +8,15 @@ export type TabWindow = { id: string; app: string; title: string };
 // `stopped`: the agent ended its turn, which a question or a permission prompt is not.
 export type AgentSession = { waiting: boolean; stopped?: true; message?: string };
 
+// A second or later agent terminal in the same tab, numbered from 2; `windowId` is its terminal.
+export type ExtraSession = { number: number; windowId: string; session?: AgentSession };
+
 export type Tab = {
   task: Task;
   session?: AgentSession;
+  // The first session's terminal, when it is known.
+  terminalId?: string;
+  extraSessions?: ExtraSession[];
   title: string;
   workspace: string;
   windows: TabWindow[];
@@ -19,9 +25,14 @@ export type Tab = {
   draft?: 'idea' | 'session';
 };
 
+export type SessionView = { number: number; windowId?: string; status: TabStatus; detail: string };
+
+// The tab's status is that of the session that needs you most. With more than one session,
+// `sessions` has each, the first first.
 export type TabView = Tab & {
   status: TabStatus;
   detail: string;
+  sessions?: SessionView[];
 };
 
 const ORDER: Record<TabStatus, number> = { waiting: 0, failed: 1, working: 2, done: 3 };
@@ -69,9 +80,30 @@ function draftStatus(tab: Tab, view: { status: TabStatus; detail: string }): { s
   return view;
 }
 
+// A session the developer just added has reported nothing yet: it waits for its first message.
+function extraStatus(task: Task, extra: ExtraSession): { status: TabStatus; detail: string } {
+  const view = statusOf(task, extra.session);
+  return extra.session === undefined && view.status === 'working' ? { status: 'waiting', detail: 'Ready for your first message' } : view;
+}
+
+function sessionsOf(tab: Tab): SessionView[] {
+  return [
+    { number: 1, ...(tab.terminalId !== undefined ? { windowId: tab.terminalId } : {}), ...draftStatus(tab, statusOf(tab.task, tab.session)) },
+    ...(tab.extraSessions ?? []).map(extra => ({ number: extra.number, windowId: extra.windowId, ...extraStatus(tab.task, extra) })),
+  ];
+}
+
+function mostUrgentSession(sessions: readonly SessionView[]): SessionView | undefined {
+  return [...sessions].sort((a, b) => ORDER[a.status] - ORDER[b.status])[0];
+}
+
 export function viewTabs(tabs: readonly Tab[]): TabView[] {
   return tabs
-    .map(tab => ({ ...tab, ...draftStatus(tab, statusOf(tab.task, tab.session)) }))
+    .map(tab => {
+      const sessions = sessionsOf(tab);
+      const top = mostUrgentSession(sessions) ?? { status: 'working' as const, detail: '' };
+      return { ...tab, status: top.status, detail: top.detail, ...(sessions.length > 1 ? { sessions } : {}) };
+    })
     .sort(
       (a, b) =>
         KIND_ORDER[tabKind(a)] - KIND_ORDER[tabKind(b)] ||

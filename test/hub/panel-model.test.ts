@@ -167,3 +167,16 @@ describe('the selection across a refresh', () => {
     expect(kinds([selectedRow(state) as Row])).toEqual(['main']);
   });
 });
+
+describe('another session from the panel', () => {
+  it('asks for another session of the selected ticket on ⌘N', () => {
+    expect(press(select(panel(), 'ABC-2'), 'n', true).action).toEqual({ type: 'another', ticket: 'ABC-2' });
+  });
+
+  it('does nothing for an idea, a session of your own, main, or N without ⌘', () => {
+    for (const row of ['NEW-1', 'SESSION-1', 'main', 'session']) {
+      expect(press(select(panel(), row), 'n', true).action).toBeUndefined();
+    }
+    expect(press(select(panel(), 'ABC-2'), 'n').action).toBeUndefined();
+  });
+});

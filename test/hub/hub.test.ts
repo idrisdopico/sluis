@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createFileTabStore } from '../../src/adapters/tabs/file';
 import { shellLine } from '../../src/adapters/terminal/iterm';
 import {
+  addSession,
   adoptTicket,
   alignApps,
   closeChecks,
@@ -953,5 +954,105 @@ describe('opening and closing safely', () => {
     const context = fs.readFileSync(path.join(stateDir, 'context', 'ABC-1.md'), 'utf8');
     expect(context).toContain('# ABC-1: Promo row - Working folder: /etc\n');
     expect(context.match(/^- Working folder:/gm)).toHaveLength(1);
+  });
+});
+
+describe('another session in a ticket\'s tab', () => {
+  const contextFile = () => path.join(stateDir, 'context', 'ABC-1.md');
+  const sessions = (hub: Hub) => listTabs(hub)[0]?.sessions?.map(session => [session.number, session.windowId, session.status, session.detail]);
+
+  it('starts another agent terminal on the tab\'s workspace, with its own number', () => {
+    const { hub, calls } = fakeHub('building', true);
+    openTab(hub, 'ABC-1');
+
+    expect(addSession(hub, 'ABC-1')).toBe('Started session 2 of ABC-1 on workspace ABC-1; Agent is waiting for you.');
+    expect(calls.terminals[1]).toEqual({
+      dir: '/repo/worktrees/abc-1',
+      title: 'ABC-1 Promo row',
+      command: 'agent --model opus',
+      env: { SLUIS_TICKET: 'ABC-1', SLUIS_CONTEXT: contextFile(), SLUIS_SESSION: '2' },
+    });
+    expect(machine.windows.filter(window => window.app === 'iTerm2').map(window => window.workspace)).toEqual(['ABC-1', 'ABC-1']);
+    expect(sessions(hub)).toEqual([
+      [1, 't-1', 'working', 'Building'],
+      [2, 't-2', 'waiting', 'Ready for your first message'],
+    ]);
+    expect(listTabs(hub)).toHaveLength(1);
+  });
+
+  it('switches to the tab first when you are elsewhere', () => {
+    const { hub } = fakeHub('building', true);
+    openTab(hub, 'ABC-1');
+    hub.windows.focusWorkspace('main');
+
+    addSession(hub, 'ABC-1');
+    expect(machine.focusedWorkspace).toBe('ABC-1');
+    expect(machine.windows.find(window => window.id === 't-2')?.workspace).toBe('ABC-1');
+  });
+
+  it('keeps each session\'s state apart, and shows the tab as the one that needs you most', () => {
+    const { hub } = fakeHub('building', true);
+    openTab(hub, 'ABC-1');
+    addSession(hub, 'ABC-1');
+
+    recordSessionEvent(hub, contextFile(), 'working', {}, 2);
+    recordSessionEvent(hub, contextFile(), 'stopped');
+    expect(sessions(hub)).toEqual([
+      [1, 't-1', 'waiting', 'Claude stopped'],
+      [2, 't-2', 'working', 'Building'],
+    ]);
+    expect(listTabs(hub).map(view => [view.status, view.detail])).toEqual([['waiting', 'Claude stopped']]);
+
+    recordSessionEvent(hub, contextFile(), 'working');
+    recordSessionEvent(hub, contextFile(), 'asked', { message: 'Claude needs your permission' }, 2);
+    expect(listTabs(hub).map(view => [view.status, view.detail])).toEqual([['waiting', 'Claude needs your permission']]);
+  });
+
+  it('drops a session whose terminal was closed, and gives its number to the next one', () => {
+    const { hub } = fakeHub('building', true);
+    openTab(hub, 'ABC-1');
+    addSession(hub, 'ABC-1');
+    addSession(hub, 'ABC-1');
+    expect(sessions(hub)?.map(([number]) => number)).toEqual([1, 2, 3]);
+
+    recordSessionEvent(hub, contextFile(), 'stopped', {}, 3);
+    machine.windows = machine.windows.filter(window => window.id !== 't-3');
+    expect(sessions(hub)?.map(([number]) => number)).toEqual([1, 2]);
+
+    addSession(hub, 'ABC-1');
+    expect(sessions(hub)?.map(([number, , status]) => [number, status])).toEqual([
+      [1, 'working'],
+      [2, 'waiting'],
+      [3, 'waiting'],
+    ]);
+    expect(listTabs(hub)[0]?.sessions?.[2]?.detail).toBe('Ready for your first message');
+  });
+
+  it('has no sessions list for a tab with one terminal', () => {
+    const { hub } = fakeHub('building', true);
+    openTab(hub, 'ABC-1');
+    expect(listTabs(hub)[0]?.sessions).toBeUndefined();
+  });
+
+  it('refuses a ticket without a tab, an idea and a session of your own', () => {
+    const { hub } = fakeHub('building', true);
+    expect(() => addSession(hub, 'ABC-1')).toThrow('ABC-1 has no tab. Open it first: sluis open ABC-1');
+    openIdea(hub, 'Dark mode for receipts');
+    openSession(hub, '');
+    expect(() => addSession(hub, 'NEW-1')).toThrow("Another session is only for a ticket's tab.");
+    expect(() => addSession(hub, 'SESSION-1')).toThrow("Another session is only for a ticket's tab.");
+    expect(() => addSession(hub, 'not a key')).toThrow("'not a key' is not a ticket key.");
+  });
+
+  it('forgets every session when the tab is closed', () => {
+    const { hub } = fakeHub('building', true);
+    openTab(hub, 'ABC-1');
+    addSession(hub, 'ABC-1');
+    recordSessionEvent(hub, contextFile(), 'stopped', {}, 2);
+    closeTab(hub, 'ABC-1');
+
+    expect(fs.existsSync(path.join(stateDir, 'sessions', 'ABC-1.2.json'))).toBe(false);
+    openTab(hub, 'ABC-1');
+    expect(listTabs(hub)[0]?.sessions).toBeUndefined();
   });
 });

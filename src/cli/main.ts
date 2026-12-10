@@ -9,6 +9,7 @@ import type { FlowStage } from '../ports/flow';
 import { alfredItems, stageBar } from './alfred';
 import { loadHubConfig } from './config';
 import {
+  addSession,
   adoptTicket,
   closeChecks,
   closeTab,
@@ -28,6 +29,7 @@ import { approvalStore, createFlow } from './setup';
 
 const USAGE = [
   'usage: sluis open <ticket>               open or switch to the ticket\'s tab',
+  '       sluis another <ticket>            another agent terminal in the ticket\'s tab, next to the first',
   '       sluis idea <text>                 plan a new ticket from an idea, in a draft tab',
   '       sluis session [text]              a tab with an agent and no ticket; text is its first message',
   '       sluis go <0-9>                    switch to the tab at that place in the list; 0 is main',
@@ -114,6 +116,11 @@ function createdByTool(hub: Hub, input: unknown, response: unknown): { ticket: s
   return hub.flow.createdTicket(command, stdout);
 }
 
+// Set in a tab's second and later terminals; the first has none.
+function sessionNumber(value: string | undefined): number {
+  return value !== undefined && /^[1-9]\d*$/.test(value) ? Number(value) : 1;
+}
+
 // A hook must never break the agent's turn, so this stays silent and always succeeds.
 function sessionEvent(event: string | undefined): number {
   const file = process.env.SLUIS_CONTEXT;
@@ -124,7 +131,7 @@ function sessionEvent(event: string | undefined): number {
     const message = field('message');
     const hub = createHub(loadHubConfig());
     // A background agent's tool run counts too: the ticket is worked on after the main agent stopped.
-    recordSessionEvent(hub, file, event, typeof message === 'string' ? { message } : {});
+    recordSessionEvent(hub, file, event, typeof message === 'string' ? { message } : {}, sessionNumber(process.env.SLUIS_SESSION));
     const created = event === 'working' ? createdByTool(hub, field('tool_input'), field('tool_response')) : undefined;
     if (created !== undefined) adoptTicket(hub, file, created);
   } catch {
@@ -156,6 +163,10 @@ function run(args: string[]): number {
   if (command === 'tabs') return tabs(first, second);
   if (command === 'open' && first) {
     console.log(openTabWithProgress(createHub(loadHubConfig()), first.toUpperCase()));
+    return 0;
+  }
+  if (command === 'another' && first) {
+    console.log(addSession(createHub(loadHubConfig()), first.toUpperCase()));
     return 0;
   }
   if (command === 'session') {

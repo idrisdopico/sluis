@@ -30,7 +30,7 @@ Update this file when you add a flow or a state file.
 | `~/.claude/settings.json` hooks | you (protected) | Claude Code | the hooks name one Node binary and the repo's `dist/` by absolute path |
 | `<mainCheckout>/.claude/worktrees/sluis-ideas` | `idea` | every draft tab, they share it | two drafts open at once; the folder exists but is no longer a worktree |
 | `~/.sluis/moved.json` | the app, after Move | the app at start | removed with its last ticket; a tab closed by hand is forgotten on the next refresh |
-| `~/.sluis/bar.json` | the app, from Show Top Bar in the tray menu | the app at start | never removed; a missing or broken file means the bar shows |
+| `~/.sluis/bar.json` | the app, from Show Sluis Dock in the tray menu | the app at start | never removed; a missing or broken file means the dock shows |
 | the app's memory: last tab list, overlay runs, the shown ask | the app | the app | the app restarts (also on `pnpm app:install`) |
 | `/Applications/Sluis.app/Contents/Resources/main.mjs` | `pnpm app:install` | the panel | `dist/` is rebuilt and the app is not reinstalled |
 
@@ -373,22 +373,24 @@ Must hold: every commit and push runs `pnpm check` on the files on disk.
 - Not covered: `test/hub/git-repository.test.ts` does not clear `GIT_*`, and the git adapters pass the environment on as it is. It passes inside the hook today; the same leak can reach it.
 - Manual, in your own terminal (the gate denies an agent this command, see G5): `git config core.hooksPath`. Expected: `.githooks`.
 
-### A13. The top bar
+### A13. The dock
+
+The bar was a top bar until 2026-12-11 and is now a dock down the left edge (the code keeps the name `bar`). Statuses dated 2026-12-10 were run on the top bar; they stay where the code they cover did not change: following the workspace, the own-window filter, the panel hide, the clock and the lifetime.
 
 Must hold:
-- **Placement:** one bar at the top of the main screen. On a screen with a notch it fills the strip beside the notch, at the height macOS keeps free of windows; elsewhere it is a 32 px capsule.
+- **Placement:** one glass dock at the left edge of the main screen, centred between the top and bottom of the room macOS gives windows. Its window is wider than the dock, for callouts and fanned-out sessions; everywhere outside the dock, clicks go through to the windows below.
 - **Focus:** it never takes focus, and it shows on the workspace that screen shows.
-- **Tabs:** it shows the tabs in the panel's order, with a line between tickets, ideas and sessions. The current tab carries its title. A waiting or failed tab carries its detail, which sits beside the clock on a notch screen. Tabs that do not fit go into "+N" with the most urgent state among them. The current tab never goes there.
-- **Clicks:** a tab switches to it through `open`, as the panel does. The Sluis icon, + and "+N" open the panel.
-- **System items:** battery, date and time. A Mac without a battery shows none.
-- **Not a tab window:** the bar is the app's own window. The hub never counts it, lists it or closes it as one of a tab's windows.
+- **Tabs:** one tile per ticket, in the panel's order, with a line between tickets, ideas and sessions. A ticket shows its number, an idea a bulb, a session a prompt. A dot at the corner gives the state; a waiting or failed tile is tinted. The current tile is lighter, with a dot to its left. A waiting or failed tab you are not on has a callout beside it with its detail; any tile shows one on hover. Tiles that do not fit go into "+N" with the most urgent state among them. The current tile never goes there.
+- **Stacks:** tabs for the same ticket are one tile of cards on top of each other, with the most urgent state. On hover the cards fan out to the right; each card shows its own state and, on hover, its title and detail.
+- **Clicks:** a tile, a card or a callout switches through `open`, as the panel does. The Sluis icon, + and "+N" open the panel.
+- **System items:** time and battery at the bottom. A Mac without a battery shows none.
+- **Not a tab window:** the dock is the app's own window. The hub never counts it, lists it or closes it as one of a tab's windows.
 
 Covered by tests:
-- `test/hub/bar-model.test.ts`: the order, the current tab, the notes, groups, overflow, the notch split, the clock text.
-- `test/hub/bar-window.test.ts`: placement from the screen sizes, and window options.
+- `test/hub/bar-model.test.ts`: the order, labels, the current tile, callouts, groups, stacks, exact heights, overflow, the clock text.
+- `test/hub/bar-window.test.ts`: placement from the screen's room, and window options.
 - `test/hub/visible-workspaces.test.ts`: the workspace on the bar's screen, not the focused one.
 - `test/hub/battery.test.ts`, `test/hub/bar-setting.test.ts`, `test/hub/live-window.test.ts`.
-- `test/hub/bar-yield.test.ts`: the bar steps aside for the system menu bar.
 - `test/hub/aerospace.test.ts`: the app's own windows are no tab's windows.
 - `test/hub/aerospace-calls.test.ts`: one AeroSpace command at a time, and no waiting call in `app/`.
 - The smoke run: the page draws the tabs it is sent, and its clock runs.
@@ -399,17 +401,17 @@ The checks below are for the installed app. Status is one of: **pass** (with the
 
 | Id | Do | Expected | Status |
 | -- | -- | -------- | ------ |
-| B1 | Start the app | The bar shows within 2 s with every open tab, the battery, date and time | pass 2026-12-10 |
-| B2 | On a notch screen, look at the strip | Two capsules, none under the notch, nothing cut off at the edges | pass 2026-12-10 |
-| B3 | Plug in an external screen, then unplug it | The bar moves to the main screen and back, in the right shape for each | not run |
-| B4 | Untick Show Top Bar, quit, start | No bar until it is ticked again | not run |
+| B1 | Start the app | The dock shows within 2 s with every open tab, the time and the battery | pass 2026-12-11 (no tabs open) |
+| B2 | Look at the left edge | The dock is centred, 12 px from the edge, nothing cut off | pass 2026-12-11 (no tabs open) |
+| B3 | Plug in an external screen, then unplug it | The dock moves to the main screen and back | not run |
+| B4 | Untick Show Sluis Dock, quit, start | No dock until it is ticked again | not run |
 | B5 | Start the app while AeroSpace is not running | The bar shows, no tab is marked, no error dialog | not run |
 
 #### Following the workspace
 
 | Id | Do | Expected | Status |
 | -- | -- | -------- | ------ |
-| B6 | Click `ABC-1` in the bar | You are on `ABC-1`; the bar is there at once, with that tab's title | pass 2026-12-10 |
+| B6 | Click `ABC-1` in the dock | You are on `ABC-1`; the dock is there at once, with that tile marked | pass 2026-12-10 (top bar) |
 | B7 | Press ⌥0, then ⌥1 | The bar is on the new workspace without a visible gap | known limit: gone for up to 0.5 s |
 | B8 | Switch ten times in a row, as fast as the keys go | Each switch takes under 0.2 s; the bar ends in place; no error dialog | pass 2026-12-10 (0.03 to 0.06 s each) |
 | B9 | Time a switch with the bar managed by AeroSpace, then with Sluis quit | Within 0.05 s of each other | pass 2026-12-10 (0.08 s against 0.09 s) |
@@ -436,7 +438,7 @@ AeroSpace lists the bar as a window on the workspace you are on. The hub reads t
 | B18 | Answer the agent | The tab turns blue within 3 s; the note is gone | not run |
 | B19 | Have a ticket, an idea and a session open | A line before the first idea and before the first session | tests only |
 | B20 | Open more tabs than fit | "+N" with the most urgent state; the current tab still shows; nothing is cut off | tests only |
-| B21 | Be on a tab with a long title | The title ends in an ellipsis and pushes no tab out of view | not run |
+| B21 | Hover a tile with a long title | The callout ends in an ellipsis at 300 px | not run |
 | B22 | Be on main | No tab is marked | pass 2026-12-10 |
 
 #### Clicks
@@ -445,7 +447,7 @@ AeroSpace lists the bar as a window on the workspace you are on. The hub reads t
 | -- | -- | -------- | ------ |
 | B23 | Click a tab you are not on | A switch; no new terminal; the window you worked in keeps no stray focus ring | pass 2026-12-10 (switch only) |
 | B24 | Click the tab you are on | Nothing happens | pass 2026-12-10 |
-| B25 | Click the note right of the notch | A switch to that tab | pass 2026-12-10 |
+| B25 | Click a waiting tab's callout | A switch to that tab | not run |
 | B26 | Click the Sluis icon, +, and "+N" | The panel opens each time | pass 2026-12-10 (icon only) |
 | B27 | Click a tab while the panel is open | The panel closes and you switch | pass 2026-12-10, was a bug: the panel stayed and pulled you back; no automated test |
 | B28 | Click a tab while another tab is opening (overlay on screen) | Decide what must hold; today unknown | not run |
@@ -462,7 +464,8 @@ AeroSpace lists the bar as a window on the workspace you are on. The hub reads t
 
 | Id | Do | Expected | Status |
 | -- | -- | -------- | ------ |
-| B32 | Move the pointer to the top edge | Rest the pointer on the edge for half a second: the bar steps aside and the system menu bar can be used. Move 60 px down: the bar is back. A quick touch of the edge keeps the bar | pass 2026-12-10, was a bug: the bar covered the menu bar |
+| B32 | Click in the empty strip right of the dock, then on a window under a callout's place while no callout shows | Both clicks reach the window below | not run |
+| B32a (old, top bar) | Move the pointer to the top edge | Rest the pointer on the edge for half a second: the bar steps aside and the system menu bar can be used. Move 60 px down: the bar is back. A quick touch of the edge keeps the bar | pass 2026-12-10, was a bug: the bar covered the menu bar |
 | B33 | Get a notification banner | The banner is readable and not under the bar | not run |
 | B34 | Open Mission Control | The bar does not show as a window to pick | not run |
 
@@ -476,13 +479,21 @@ AeroSpace lists the bar as a window on the workspace you are on. The hub reads t
 | B38 | Close the bar's window with `aerospace close --window-id <id>` | A new bar shows within 3 s | pass 2026-12-10 |
 | B39 | Let the Mac sleep, then wake it | Every window is still on the workspace it was on | failed once 2026-12-10: every window of main was on a tab's workspace after a wake; cause not found, not shown to be Sluis |
 
+#### Stacks
+
+| Id | Do | Expected | Status |
+| -- | -- | -------- | ------ |
+| B40 | Have two tabs for one ticket, hover the stack | The cards fan out to the right; the hover holds while the pointer crosses the gaps | not run: the hub opens one tab per ticket today |
+| B41 | Click the second card | A switch to that session | smoke only |
+
 #### Automated checks for the bar
 
 - **`pnpm check`:** the unit tests listed above.
 - **The smoke run** (`pnpm smoke:app`, part of every install), on the real page:
     - the tabs it is sent and a running clock;
-    - 30 tabs with wide letters: all accounted for, "+N" shown, nothing cut off (B20);
-    - what a waiting tab asks is on screen (B17, B25);
+    - 30 tabs: all accounted for, "+N" shown, the dock within the window (B20);
+    - what a waiting tab asks is in a callout (B17);
+    - two tabs for one ticket are one tile with two cards, and a click on the second asks for it (B41);
     - a click on a tab asks for that ticket and hides an open panel first (B23, B27);
     - a bar whose window was closed comes back with its tabs (B38).
 - **`pnpm bar:check`**, against the running app and the real AeroSpace. It switches workspaces for about 20 seconds, so run it by hand after a change to the bar:
@@ -491,9 +502,9 @@ AeroSpace lists the bar as a window on the workspace you are on. The hub reads t
     - the bar comes back after `aerospace close` on its window (B38);
     - the app still runs.
 
-Each smoke check was broken once on purpose: without the panel hide, without the bar's return, and with a width estimate that is too small.
+Each smoke check was broken once on purpose: without the panel hide, without the bar's return, and with a width estimate that is too small (top bar). For the dock, grouping by workspace instead of ticket fails the stack test. The smoke run once hung after its checks: `app.exit()` sends no `before-quit`, so the dock's close handler opened it again during the exit; the smoke run now quits the way Quit does.
 
-Still by hand: the system menu bar (B32, the rule itself is unit-tested), closing a real tab (B12, B15, they start an agent), and everything marked "not run".
+Still by hand: clicks through the empty part of the window (B32), the fan-out on hover (B40), closing a real tab (B12, B15, they start an agent), and everything marked "not run".
 
 ## Where the test fake differs from the real systems
 

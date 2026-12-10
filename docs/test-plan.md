@@ -179,6 +179,17 @@ Must hold: `SESSION-n`, the agent in the main checkout, typed text as its first 
     2. Expected: workspace `SESSION-1`, the agent idle, the row says "Waiting for you · Ready for your first message", no stage bar.
     3. Close both its windows with the mouse, open a new session. Expected: the same texts again.
 
+### H7a. Another session in a ticket's tab
+
+Must hold: `sluis another <ticket>` (⌘N on a ticket's row in the panel) starts another agent terminal on the tab's workspace, in the tab's folder and with its context, numbered from 2 (`SLUIS_SESSION`). It refuses a ticket without a tab, an idea and a session of your own. Each session keeps its own state (`sessions/ABC-1.2.json`); the tab shows the one that needs you most, so the tray and notifications see a waiting second session. A session whose terminal was closed leaves the list and its number is used again. Closing the tab forgets every session.
+
+- Covered: `test/hub/hub.test.ts`, "another session in a ticket's tab" (seven tests); `test/hub/panel-model.test.ts`, "another session from the panel".
+- Manual:
+    1. Open `ABC-1`, press ⌃⌘Space, select `ABC-1`, ⌘N.
+    2. Expected: a second terminal on `ABC-1` with the agent waiting; the dock shows `ABC-1` as two cards.
+    3. Let the second agent stop. Expected: the tab turns amber, the first card stays blue.
+    4. Close the second terminal. Expected: one tile again within 3 s.
+
 ### H8. Switching: go, window, lining the apps up
 
 Must hold: `go n` goes to the tab at place n of the list, `go 0` to main, and opens nothing. A switch focuses the tab's own terminal and makes each app's window on that workspace the app's current one. `window <id>` focuses that window.
@@ -483,8 +494,9 @@ AeroSpace lists the bar as a window on the workspace you are on. The hub reads t
 
 | Id | Do | Expected | Status |
 | -- | -- | -------- | ------ |
-| B40 | Have two tabs for one ticket, hover the stack | The cards fan out to the right; the hover holds while the pointer crosses the gaps | not run: the hub opens one tab per ticket today |
-| B41 | Click the second card | A switch to that session | smoke only |
+| B40 | Have two sessions in one tab (H7a), hover the stack | The cards fan out to the right; the hover holds while the pointer crosses the gaps | not run |
+| B41 | Click the second card | Its terminal gets the focus, on whichever workspace | smoke only |
+| B42 | Hover the Sluis icon, +, the clock, and a tile | Each shows its label: Sluis and ⌃⌘Space, New, the date and battery, the tab's title and detail | smoke only |
 
 #### Automated checks for the bar
 
@@ -493,7 +505,8 @@ AeroSpace lists the bar as a window on the workspace you are on. The hub reads t
     - the tabs it is sent and a running clock;
     - 30 tabs: all accounted for, "+N" shown, the dock within the window (B20);
     - what a waiting tab asks is in a callout (B17);
-    - two tabs for one ticket are one tile with two cards, and a click on the second asks for it (B41);
+    - a tab with two sessions is one tile with two cards, and a click on the second asks for its window (B41);
+    - the pointer over the icon, +, the clock and a tile shows each label, and moving away hides them (B42);
     - a click on a tab asks for that ticket and hides an open panel first (B23, B27);
     - a bar whose window was closed comes back with its tabs (B38).
 - **`pnpm bar:check`**, against the running app and the real AeroSpace. It switches workspaces for about 20 seconds, so run it by hand after a change to the bar:

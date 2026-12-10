@@ -257,10 +257,37 @@ function tabTerminal(hub: Hub, workspace: string): AppWindow | undefined {
 
 // One AeroSpace command at a time: overlapping focus commands crash AeroSpace when windows float.
 function switchToWorkspace(hub: Hub, workspace: string): void {
-  const terminal = workspace === MAIN_WORKSPACE ? undefined : tabTerminal(hub, workspace);
-  if (terminal === undefined) hub.windows.focusWorkspace(workspace);
-  else hub.windows.focusWindow(terminal.id);
-  alignApps(hub, workspace);
+  const unlock = lockSwitch(hub);
+  try {
+    const terminal = workspace === MAIN_WORKSPACE ? undefined : tabTerminal(hub, workspace);
+    if (terminal === undefined) hub.windows.focusWorkspace(workspace);
+    else hub.windows.focusWindow(terminal.id);
+    alignApps(hub, workspace);
+  } finally {
+    unlock();
+  }
+}
+
+const SWITCH_TRIES = 60;
+const SWITCH_WAIT_MS = 50;
+
+// Two hotkeys in a row start two commands. The second waits for the first, and takes the lock
+// over after 3 seconds: a command that was killed never gives it back.
+function lockSwitch(hub: Hub): () => void {
+  const file = path.join(hub.config.stateDir, 'switch.lock');
+  const token = `${process.pid}-${Date.now()}`;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      fs.writeFileSync(file, token, { flag: attempt < SWITCH_TRIES ? 'wx' : 'w' });
+      break;
+    } catch {
+      hub.wait(SWITCH_WAIT_MS);
+    }
+  }
+  return () => {
+    if (readIfPresent(file) === token) fs.rmSync(file, { force: true });
+  };
 }
 
 // Each app brings its last focused window forward when clicked, whichever workspace it is on.

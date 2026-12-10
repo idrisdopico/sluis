@@ -378,6 +378,36 @@ describe('closing a tab', () => {
 });
 
 describe('goToTab', () => {
+  const switchLock = () => path.join(stateDir, 'switch.lock');
+
+  it('holds a lock while it switches, and leaves none behind', () => {
+    openTab(fakeHub('building', true).hub, 'ABC-1');
+    const { hub, calls } = fakeHub('building', true, false, { focusedWorkspace: 'main' });
+    const focusWindow = hub.windows.focusWindow;
+    const held: boolean[] = [];
+    hub.windows.focusWindow = id => {
+      held.push(fs.existsSync(switchLock()));
+      focusWindow(id);
+    };
+
+    goToTab(hub, 1);
+
+    expect(held).toEqual([true]);
+    expect(fs.existsSync(switchLock())).toBe(false);
+    expect(calls.waits).toBe(0);
+  });
+
+  it('waits for a switch that another command is making, then makes its own', () => {
+    openTab(fakeHub('building', true).hub, 'ABC-1');
+    const { hub, calls } = fakeHub('building', true, false, { focusedWorkspace: 'main' });
+    fs.writeFileSync(switchLock(), 'another-command');
+
+    expect(goToTab(hub, 1)).toBe('Switched to ABC-1.');
+    expect(calls.waits).toBeGreaterThan(0);
+    expect(hub.windows.focusedWorkspace()).toBe('ABC-1');
+    expect(fs.existsSync(switchLock())).toBe(false);
+  });
+
   it('focuses the workspace of the tab at that place in the list, and opens nothing', () => {
     openTab(fakeHub('building', true).hub, 'ABC-1');
     const { hub, calls } = fakeHub('building', true, false, { focusedWorkspace: 'main' });

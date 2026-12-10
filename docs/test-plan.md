@@ -373,15 +373,13 @@ Must hold: every commit and push runs `pnpm check` on the files on disk.
 
 ## Where the test fake differs from the real systems
 
-The fake hub in `test/hub/hub.test.ts` (`fakeHub`) is the only stand-in for AeroSpace, the terminal and the browser.
+The fake hub in `test/hub/hub.test.ts` (`fakeHub`) is the only stand-in for AeroSpace, the terminal and the browser. It keeps one desktop per test (windows and focus) that every `fakeHub` shares, as runs of the CLI share the real one: the window count follows the windows, and focusing a window moves you to its workspace.
 
 | The fake | The real thing |
 | -------- | -------------- |
-| `windowCount` returns a fixed number | the count follows the windows on that workspace |
-| `closeWorkspace` returns 2 and changes no focus | a window can refuse to close; macOS then focuses another window of that app |
-| `focusWindow` records the id only | focusing a window moves you to its workspace |
+| `closeWorkspace` closes every window and changes no focus | a window can refuse to close; macOS then focuses another window of that app |
 | a new window is in `windows()` at once | it appears later; `openOnWorkspace` polls for 2 seconds |
-| a new window lands where `focusWorkspace` was last called, unless `newWindowsLand` is set | it lands on the workspace that has focus at that moment; starting an app can move focus first |
+| a new window lands on the focused workspace; `newWindowsLand` moves focus first | the same, but which window an app shows first is up to the app |
 | a terminal keeps the title it was given | the title changes while the agent runs |
 | the flow answers at once | the tracker script and `git fetch` use the network |
 | no Electron at all | main process, three pages, IPC |

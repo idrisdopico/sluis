@@ -99,6 +99,23 @@ function windowNode(row: Extract<Row, { kind: 'window' }>, isSelected: boolean):
   return item;
 }
 
+const SVG = 'http://www.w3.org/2000/svg';
+
+function eyeIcon(): SVGSVGElement {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('class', 'eye');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('aria-hidden', 'true');
+  const outline = document.createElementNS(SVG, 'path');
+  outline.setAttribute('d', 'M1.5 8C3 5 5.3 3.5 8 3.5S13 5 14.5 8C13 11 10.7 12.5 8 12.5S3 11 1.5 8Z');
+  const pupil = document.createElementNS(SVG, 'circle');
+  pupil.setAttribute('cx', '8');
+  pupil.setAttribute('cy', '8');
+  pupil.setAttribute('r', '2.2');
+  svg.append(outline, pupil);
+  return svg;
+}
+
 function rowNode(row: Row, isSelected: boolean): HTMLLIElement {
   if (row.kind === 'window') return windowNode(row, isSelected);
   const item = element('li', isSelected ? 'row selected' : 'row');
@@ -116,7 +133,11 @@ function rowNode(row: Row, isSelected: boolean): HTMLLIElement {
   } else {
     const { tab } = row;
     item.dataset.status = tab.status;
-    if (tab.current) item.classList.add('current');
+    if (tab.current) {
+      item.classList.add('current');
+      item.setAttribute('aria-current', 'true');
+      line.append(eyeIcon());
+    }
     line.append(element('span', 'key', tab.task.ticket), element('span', 'title', tab.title));
     main.append(line, element('div', 'detail', `${LABEL[tab.status]} · ${tab.detail}`));
     if (tab.windows.length > 0) main.append(appChips(tab.windows));

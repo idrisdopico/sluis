@@ -188,6 +188,27 @@ function hint(text: string): HTMLElement {
   return element('span', '', text);
 }
 
+const GROUP: Record<NonNullable<TabView['draft']> | 'ticket', string> = {
+  ticket: 'Tickets',
+  idea: 'Ideas',
+  session: 'Sessions',
+};
+
+// A header before the first tab of each kind; the tabs arrive sorted by kind.
+function withGroupHeaders(all: readonly Row[], nodes: readonly HTMLLIElement[]): HTMLLIElement[] {
+  let last: string | undefined;
+  return nodes.flatMap(node => {
+    const row = all[Number(node.dataset.index)];
+    if (row?.kind !== 'tab') return [node];
+    const group = GROUP[row.tab.draft ?? 'ticket'];
+    if (group === last) return [node];
+    last = group;
+    const header = element('li', 'group', group);
+    header.setAttribute('role', 'presentation');
+    return [header, node];
+  });
+}
+
 function render(): void {
   const all = rows();
   selected = Math.min(selected, Math.max(all.length - 1, 0));
@@ -196,7 +217,7 @@ function render(): void {
     node.dataset.index = String(index);
     return { node, pin: row.kind === 'session' };
   });
-  list.replaceChildren(...nodes.filter(({ pin }) => !pin).map(({ node }) => node));
+  list.replaceChildren(...withGroupHeaders(all, nodes.filter(({ pin }) => !pin).map(({ node }) => node)));
   pinned.replaceChildren(...nodes.filter(({ pin }) => pin).map(({ node }) => node));
   if (all.length === 0) {
     list.append(

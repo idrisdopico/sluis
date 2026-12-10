@@ -25,6 +25,14 @@ export type TabView = Tab & {
 
 const ORDER: Record<TabStatus, number> = { waiting: 0, failed: 1, working: 2, done: 3 };
 
+type TabKind = 'ticket' | 'idea' | 'session';
+
+const KIND_ORDER: Record<TabKind, number> = { ticket: 0, idea: 1, session: 2 };
+
+function tabKind(tab: Pick<Tab, 'draft'>): TabKind {
+  return tab.draft ?? 'ticket';
+}
+
 export function statusOf(task: Task, session?: AgentSession): { status: TabStatus; detail: string } {
   if (task.failure !== undefined) return { status: 'failed', detail: task.failure };
   if (task.question !== undefined) return { status: 'waiting', detail: task.question };
@@ -65,6 +73,7 @@ export function viewTabs(tabs: readonly Tab[]): TabView[] {
     .map(tab => ({ ...tab, ...draftStatus(tab, statusOf(tab.task, tab.session)) }))
     .sort(
       (a, b) =>
+        KIND_ORDER[tabKind(a)] - KIND_ORDER[tabKind(b)] ||
         ORDER[a.status] - ORDER[b.status] ||
         (b.task.updatedAt ?? 0) - (a.task.updatedAt ?? 0) ||
         a.task.ticket.localeCompare(b.task.ticket),

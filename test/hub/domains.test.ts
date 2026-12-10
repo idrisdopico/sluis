@@ -51,6 +51,24 @@ describe('viewTabs', () => {
     ]);
   });
 
+  it('keeps tickets together, then ideas, then sessions, each in status order', () => {
+    const views = viewTabs([
+      { ...tab('SESSION-1', {}), draft: 'session' as const },
+      { ...tab('ABC-2', {}), session: { waiting: false } },
+      { ...tab('NEW-1', { question: 'Approve the plan' }), draft: 'idea' as const },
+      { ...tab('SESSION-2', {}), draft: 'session' as const, session: { waiting: false } },
+      tab('ABC-1', { question: 'Review the draft PR' }),
+    ]);
+
+    expect(views.map(v => [v.task.ticket, v.status])).toEqual([
+      ['ABC-1', 'waiting'],
+      ['ABC-2', 'working'],
+      ['NEW-1', 'waiting'],
+      ['SESSION-1', 'waiting'],
+      ['SESSION-2', 'working'],
+    ]);
+  });
+
   it('says what a working tab is doing', () => {
     expect(viewTabs([tab('ABC-1', { stage: 'plan', planApproved: false })])[0]?.detail).toBe('Planning');
     expect(viewTabs([tab('ABC-1', { stage: 'review' })])[0]?.detail).toBe('Proving the criteria');

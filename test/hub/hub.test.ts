@@ -334,20 +334,21 @@ describe('goToTab', () => {
     expect(calls.terminals).toHaveLength(1);
   });
 
-  it('focuses the tab\'s own terminal, so a click on the terminal app stays on this tab', () => {
+  it('focuses every window of the tab, terminal last, so a click on any app stays on this tab', () => {
     const { hub, calls } = fakeHub('building', true, false, {
       windows: [
         { id: '21', workspace: 'ABC-2', app: 'iTerm2', title: 'ABC-2 flow build' },
-        { id: '11', workspace: 'ABC-1', app: 'Dia', title: 'ABC-1: Promo row' },
         { id: '12', workspace: 'ABC-1', app: 'iTerm2', title: 'ABC-1 flow build' },
+        { id: '22', workspace: 'ABC-2', app: 'Dia', title: 'ABC-2: Search' },
+        { id: '11', workspace: 'ABC-1', app: 'Dia', title: 'ABC-1: Promo row' },
       ],
     });
     openTab(hub, 'ABC-1');
     goToTab(hub, 1);
-    expect(calls.focusedWindows).toEqual(['12']);
+    expect(calls.focusedWindows).toEqual(['11', '12']);
 
     openTab(hub, 'ABC-1');
-    expect(calls.focusedWindows).toEqual(['12', '12']);
+    expect(calls.focusedWindows).toEqual(['11', '12', '11', '12']);
   });
 
   it('says so when no tab sits at that place', () => {

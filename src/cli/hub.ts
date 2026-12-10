@@ -18,7 +18,7 @@ import type { FlowProvider } from '../ports/flow';
 import type { Repository } from '../ports/repository';
 import type { StoredTab, TabStore } from '../ports/tabs';
 import type { Terminal } from '../ports/terminal';
-import type { WindowManager } from '../ports/windows';
+import type { AppWindow, WindowManager } from '../ports/windows';
 
 import type { HubConfig } from './config';
 
@@ -208,10 +208,11 @@ function readIfPresent(file: string): string | undefined {
 // focused too, and becomes the one the terminal app brings forward.
 function switchToWorkspace(hub: Hub, workspace: string): void {
   hub.windows.focusWorkspace(workspace);
-  const terminal = hub.windows
-    .windows()
-    .find(window => window.workspace === workspace && window.app === hub.terminal.appName);
-  if (terminal !== undefined) hub.windows.focusWindow(terminal.id);
+  const isTerminal = (window: AppWindow): boolean => window.app === hub.terminal.appName;
+  const own = hub.windows.windows().filter(window => window.workspace === workspace);
+  for (const window of [...own.filter(w => !isTerminal(w)), ...own.filter(isTerminal)]) {
+    hub.windows.focusWindow(window.id);
+  }
 }
 
 function liveTab(hub: Hub, ticket: string): StoredTab | undefined {

@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -6,6 +5,7 @@ import { BrowserWindow, ipcMain, screen } from 'electron';
 
 import { createFileAsks } from '../src/adapters/asks/file';
 
+import type { AerospaceRun } from './aerospace-calls';
 import type { AskShown } from './ask-view';
 import { nextAsk } from './ask-view';
 import { moveToFocusedArgs } from './panel-workspace';
@@ -16,7 +16,7 @@ const RESULT_MS = 1600;
 type Options = {
   // Where the requests are; the smoke test passes a scratch folder.
   dir?: string;
-  env: NodeJS.ProcessEnv;
+  aerospace: AerospaceRun;
   titleOf: (ticket: string) => string;
   handoffState: () => string;
   onMoved: (ticket: string) => void;
@@ -25,7 +25,7 @@ type Options = {
 // The gate waits in its hook while this window asks; the answer goes back through the file.
 export type AskWatcher = { window: () => BrowserWindow | undefined };
 
-export function watchAsks({ dir = path.join(os.homedir(), '.sluis', 'asks'), env, titleOf, handoffState, onMoved }: Options): AskWatcher {
+export function watchAsks({ dir = path.join(os.homedir(), '.sluis', 'asks'), aerospace, titleOf, handoffState, onMoved }: Options): AskWatcher {
   const asks = createFileAsks(dir);
   asks.listen(process.pid);
   let window: BrowserWindow | undefined;
@@ -60,17 +60,14 @@ export function watchAsks({ dir = path.join(os.homedir(), '.sluis', 'asks'), env
     const target = window;
     const { x, y, width, height } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
     target.setPosition(Math.round(x + (width - 480) / 2), Math.round(y + height * 0.25));
-    void target.loadFile(path.join(__dirname, 'renderer', 'ask.html')).then(() => {
+    void target.loadFile(path.join(__dirname, 'renderer', 'ask.html')).then(async () => {
       target.webContents.send('ask', shownAsk);
       target.show();
-      try {
-        const focused = execFileSync('aerospace', ['list-workspaces', '--focused'], { env, encoding: 'utf8', timeout: 2000 }).trim();
-        const move = moveToFocusedArgs(target.getMediaSourceId(), focused);
-        if (move !== undefined) execFileSync('aerospace', move, { env, timeout: 2000, stdio: 'ignore' });
-      } catch {
-        // AeroSpace is not running, or the window is already there.
-      }
-      target.focus();
+      // Fails when AeroSpace is not running or the window is already there: nothing to do then.
+      const focused = (await aerospace(['list-workspaces', '--focused']))?.trim();
+      const move = moveToFocusedArgs(target.getMediaSourceId(), focused);
+      if (move !== undefined) await aerospace(move);
+      if (!target.isDestroyed()) target.focus();
     });
   };
 

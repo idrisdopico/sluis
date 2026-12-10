@@ -24,6 +24,13 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
   pgrep -f '/Applications/Sluis.app/Contents/MacOS/Sluis' >/dev/null || break
   sleep 0.5
 done
+# An app that did not quit (an error dialog blocks it) would keep running the old code:
+# `open` below only wakes it, and the new version never starts.
+if pgrep -f '/Applications/Sluis.app/Contents/MacOS/Sluis' >/dev/null; then
+  echo "The old Sluis did not quit; stopping it." >&2
+  pkill -f '/Applications/Sluis.app/Contents/MacOS/Sluis' || true
+  sleep 1
+fi
 rm -rf /Applications/Sluis.app
 ditto dist/package/Sluis-darwin-*/Sluis.app /Applications/Sluis.app
 # macOS only delivers notifications for an app whose signature covers its own bundle id;

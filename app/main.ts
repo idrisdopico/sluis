@@ -8,6 +8,7 @@ import { BrowserWindow, Menu, Notification, Tray, app, dialog, globalShortcut, i
 import { loadHubConfig } from '../src/cli/config';
 import type { TabView } from '../src/domains/status';
 
+import { aerospaceRun, oneAtATime } from './aerospace-calls';
 import { watchAsks } from './ask-window';
 import { parseBattery } from './battery';
 import type { Battery } from './battery';
@@ -16,6 +17,7 @@ import { SCREENS_SCRIPT, barPlacement, barWindowOptions, parseScreens } from './
 import type { BarPlacement, ScreenArea } from './bar-window';
 import { tabsToClose } from './close-after-move';
 import type { Moved } from './close-after-move';
+import { live } from './live-window';
 import { loadMoved, saveMoved } from './moved-store';
 import type { CliResult } from './bridge';
 import { watchOpens } from './overlay';
@@ -51,6 +53,7 @@ function loginPath(): string {
 }
 
 const cliEnv = { ...process.env, ELECTRON_RUN_AS_NODE: '1', PATH: loginPath() };
+const aerospace = oneAtATime(aerospaceRun(cliEnv));
 
 function cliScript(): string {
   return app.isPackaged
@@ -138,12 +141,9 @@ function createPanel(): BrowserWindow {
 }
 
 // `reset` clears the search; a failed open brings the panel back as it was, text and all.
-function focusedNow(): string | undefined {
-  try {
-    return execFileSync('aerospace', ['list-workspaces', '--focused'], { env: cliEnv, encoding: 'utf8', timeout: 2000 }).trim();
-  } catch {
-    return undefined;
-  }
+async function focusedNow(): Promise<string | undefined> {
+  const output = (await aerospace(['list-workspaces', '--focused']))?.trim();
+  return output === '' ? undefined : output;
 }
 
 async function showPanel(reset = true): Promise<void> {
@@ -154,19 +154,13 @@ async function showPanel(reset = true): Promise<void> {
   const [panelWidth = 680] = target.getSize();
   const place = (): void => target.setPosition(Math.round(x + (width - panelWidth) / 2), Math.round(y + height * 0.18));
   place();
-  const workspace = focusedNow();
+  const workspace = await focusedNow();
   await panelLoaded;
   if (reset) target.webContents.send('shown', ticketPrefix(), workspace);
   target.show();
   const move = moveToFocusedArgs(target.getMediaSourceId(), workspace);
-  if (move !== undefined) {
-    try {
-      execFileSync('aerospace', move, { env: cliEnv, timeout: 2000, stdio: 'ignore' });
-      place();
-    } catch {
-      // Already on that workspace, or AeroSpace is not running: the panel is where it should be.
-    }
-  }
+  // Fails when it is already on that workspace or AeroSpace is not running: then it is in place.
+  if (move !== undefined && (await aerospace(move)) !== undefined) place();
   target.focus();
   panel.webContents.send('tabs', await readTabs());
 }
@@ -190,22 +184,27 @@ function updateTray(): void {
 
 // Asked of AeroSpace directly, twice a second: the full tab list is too slow to follow a switch.
 // One call gives the focused workspace and the one on the bar's screen.
-function watchFocus(): void {
-  execFile('aerospace', VISIBLE_ARGS, { env: cliEnv, timeout: 2000 }, (error, stdout) => {
-    const visible = error === null ? parseVisible(stdout) : [];
-    const next = focusedOf(visible);
-    const nextBar = bar === undefined ? undefined : shownOn(visible, barMonitor);
-    if (nextBar !== barHere) {
-      barHere = nextBar;
-      followBar();
-      sendBar();
-    }
-    keepBarInPlace();
-    if (next !== focused) {
-      focused = next;
-      updateTray();
-    }
-  });
+let watching = false;
+
+async function watchFocus(): Promise<void> {
+  // A slow AeroSpace must not pile up looks behind each other.
+  if (watching) return;
+  watching = true;
+  const output = await aerospace(VISIBLE_ARGS);
+  watching = false;
+  const visible = output === undefined ? [] : parseVisible(output);
+  const next = focusedOf(visible);
+  const nextBar = bar === undefined ? undefined : shownOn(visible, barMonitor);
+  if (nextBar !== barHere) {
+    barHere = nextBar;
+    void followBar();
+    sendBar();
+  }
+  keepBarInPlace();
+  if (next !== focused) {
+    focused = next;
+    updateTray();
+  }
 }
 
 // The bar: one window at the top of the main screen, never focused. AeroSpace gives it a
@@ -237,14 +236,15 @@ function sendBar(): void {
     ...(battery !== undefined ? { battery } : {}),
   };
   const target = bar;
-  void barLoaded.then(() => target.webContents.send('bar', update));
+  void barLoaded.then(() => live(target)?.webContents.send('bar', update));
 }
 
 function keepBarInPlace(): void {
-  if (bar === undefined || barPlace === undefined) return;
-  const now = bar.getBounds();
+  const window = live(bar);
+  if (window === undefined || barPlace === undefined) return;
+  const now = window.getBounds();
   const want = barPlace.bounds;
-  if (now.x !== want.x || now.y !== want.y || now.width !== want.width || now.height !== want.height) bar.setBounds(want);
+  if (now.x !== want.x || now.y !== want.y || now.width !== want.width || now.height !== want.height) window.setBounds(want);
 }
 
 function placeBar(): void {
@@ -256,16 +256,12 @@ function placeBar(): void {
   sendBar();
 }
 
-function followBar(): void {
-  if (bar === undefined) return;
-  const move = moveToFocusedArgs(bar.getMediaSourceId(), barHere);
-  if (move !== undefined) {
-    try {
-      execFileSync('aerospace', move, { env: cliEnv, timeout: 2000, stdio: 'ignore' });
-    } catch {
-      // Not adopted by AeroSpace yet: then it shows on every workspace already.
-    }
-  }
+// Fails while AeroSpace has not adopted it yet: then it shows on every workspace already.
+async function followBar(): Promise<void> {
+  const window = live(bar);
+  if (window === undefined) return;
+  const move = moveToFocusedArgs(window.getMediaSourceId(), barHere);
+  if (move !== undefined) await aerospace(move);
   keepBarInPlace();
 }
 
@@ -279,14 +275,18 @@ async function showBar(): Promise<void> {
   window.setAlwaysOnTop(true, 'screen-saver');
   window.setVisibleOnAllWorkspaces(true);
   bar = window;
+  window.on('closed', () => {
+    if (bar === window) bar = undefined;
+  });
   barLoaded = window.loadFile(path.join(__dirname, 'renderer', 'bar.html'));
   await barLoaded;
+  if (window.isDestroyed()) return;
   window.showInactive();
   sendBar();
 }
 
 function hideBar(): void {
-  bar?.destroy();
+  live(bar)?.destroy();
   bar = undefined;
   barHere = undefined;
 }
@@ -408,7 +408,7 @@ ipcMain.handle('open', async (_event, value: unknown): Promise<CliResult> => {
   if (result.ok) panel?.hide();
   else await afterFailedOpen(ticket);
   // A switch from the bar: it follows at once, not at the next look.
-  watchFocus();
+  void watchFocus();
   void refresh();
   return { ok: result.ok, message: result.message };
 });
@@ -481,10 +481,10 @@ if (!smoke && !app.requestSingleInstanceLock()) {
     const asksDir = path.join(progressDir, 'asks');
     if (!smoke) for (const [ticket, seenWorking] of loadMoved(movedFile())) closeWhenDone.set(ticket, seenWorking);
     const asks = smoke
-      ? watchAsks({ dir: asksDir, env: cliEnv, titleOf: () => 'Smoke test', handoffState: () => 'In Review', onMoved: rememberMove })
-      : watchAsks({ env: cliEnv, titleOf, handoffState, onMoved: rememberMove });
+      ? watchAsks({ dir: asksDir, aerospace, titleOf: () => 'Smoke test', handoffState: () => 'In Review', onMoved: rememberMove })
+      : watchAsks({ aerospace, titleOf, handoffState, onMoved: rememberMove });
     setInterval(() => void refresh(), REFRESH_MS);
-    setInterval(watchFocus, FOCUS_MS);
+    setInterval(() => void watchFocus(), FOCUS_MS);
     if (loadBarShown(barFile())) void showBar();
     readBattery();
     setInterval(readBattery, BATTERY_MS);

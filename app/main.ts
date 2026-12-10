@@ -97,6 +97,8 @@ function ticketArg(value: unknown): string | undefined {
 }
 
 let panel: BrowserWindow | undefined;
+// A message sent before the page has loaded is lost: the first show came without its prefix.
+let panelLoaded: Promise<void> = Promise.resolve();
 let overlays: ReturnType<typeof watchOpens> | undefined;
 let tray: Tray | undefined;
 
@@ -123,7 +125,7 @@ function createPanel(): BrowserWindow {
       sandbox: true,
     },
   });
-  void window.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  panelLoaded = window.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   window.on('blur', () => window.hide());
   return window;
 }
@@ -146,6 +148,7 @@ async function showPanel(reset = true): Promise<void> {
   const place = (): void => target.setPosition(Math.round(x + (width - panelWidth) / 2), Math.round(y + height * 0.18));
   place();
   const workspace = focusedNow();
+  await panelLoaded;
   if (reset) target.webContents.send('shown', ticketPrefix(), workspace);
   target.show();
   const move = moveToFocusedArgs(target.getMediaSourceId(), workspace);

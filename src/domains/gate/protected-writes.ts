@@ -152,7 +152,9 @@ export function protectedWrite(
     const file = protectedFile(redirect.target, dir, variables, protectedPaths);
     if (file !== undefined) return file;
   }
-  const writable = writableWords(words, dir, protectedPaths);
+  const name = words[0] ?? '';
+  const command = [expandWord(name, variables) ?? name, ...words.slice(1)];
+  const writable = writableWords(command, dir, protectedPaths);
   if (writable.inline !== undefined) return writable.inline;
   for (const word of writable.words) {
     const file = protectedFile(word, dir, variables, protectedPaths);

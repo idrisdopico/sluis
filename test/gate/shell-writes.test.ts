@@ -45,6 +45,9 @@ describe('decide: shell commands that change protected files', () => {
     `node -e "require('fs').rmSync(require('path').join(require('os').homedir(), '.sluis'), { recursive: true })"`,
     `python3 -c "import pathlib; (pathlib.Path.home() / '.sluis/gate.json').write_text('')"`,
     'dd if=/tmp/x of=/sluis/dist/hook.mjs',
+    'R=/bin/rm; $R /sluis/dist/main.mjs',
+    '$UNKNOWN /sluis/dist/main.mjs',
+    'N=/usr/local/bin/node; $N -e "x" /sluis/dist/main.mjs',
   ])('needs the developer: %s', command => {
     expect(decide(bash(command), context())).toEqual({
       allowed: false,
@@ -58,6 +61,7 @@ describe('decide: shell commands that change protected files', () => {
     'grep -n hooks ~/.claude/settings.json',
     'sed -n 1,5p ~/.claude/settings.json',
     'node /sluis/dist/main.mjs tabs --json',
+    'N=/usr/local/bin/node; M=/sluis/dist/main.mjs; $N $M close ABC-1 --check',
     'git -C /sluis diff -- dist',
     'echo done > /tmp/out.txt',
     'pnpm test 2>&1 | tail -5',

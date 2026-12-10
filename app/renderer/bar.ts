@@ -1,5 +1,5 @@
 import type { BarUpdate, SluisBridge } from '../bridge';
-import { clockText, dockView } from '../bar-model';
+import { clockText, dateText, dockView } from '../bar-model';
 import type { DockKind, DockSession, DockTile, DockView } from '../bar-model';
 import type { Battery } from '../battery';
 
@@ -27,6 +27,8 @@ const dock = document.getElementById('dock') as HTMLElement;
 const tabs = document.getElementById('tabs') as HTMLElement;
 const battery = document.getElementById('battery') as HTMLElement;
 const time = document.getElementById('time') as HTMLElement;
+const today = document.getElementById('today') as HTMLElement;
+const charge = document.getElementById('charge') as HTMLElement;
 
 let last: BarUpdate | undefined;
 
@@ -50,18 +52,24 @@ function face(kind: DockKind, label: string): Node {
   return icon;
 }
 
-function tileButton(kind: DockKind, label: string, session: Pick<DockSession, 'ticket' | 'status' | 'current' | 'detail'>): HTMLButtonElement {
-  const button = element('button', session.current ? 'tile current' : 'tile');
+type Face = { ticket: string; status: string; detail: string; current: boolean; name: string };
+
+function tileButton(kind: DockKind, label: string, look: Face, onClick: () => void): HTMLButtonElement {
+  const button = element('button', look.current ? 'tile current' : 'tile');
   button.type = 'button';
-  button.dataset.ticket = session.ticket;
-  button.dataset.status = session.status;
-  button.setAttribute('aria-label', `${session.ticket}, ${session.detail}`);
-  if (session.current) button.setAttribute('aria-current', 'true');
+  button.dataset.ticket = look.ticket;
+  button.dataset.status = look.status;
+  button.setAttribute('aria-label', `${look.name}, ${look.detail}`);
+  if (look.current) button.setAttribute('aria-current', 'true');
   button.append(face(kind, label), element('span', 'dot'));
-  button.addEventListener('click', () => {
-    if (!session.current) void sluis.open(session.ticket);
-  });
+  button.addEventListener('click', onClick);
   return button;
+}
+
+// A card goes to its own terminal, wherever the tab is.
+function pickSession(session: DockSession): void {
+  if (session.windowId !== undefined) void sluis.focusWindow(session.windowId);
+  else void sluis.open(session.ticket);
 }
 
 function textBox(className: string, ticket: string, title: string, detail: string, status: string): HTMLDivElement {
@@ -78,9 +86,10 @@ function cardsNode(tile: DockTile): HTMLElement {
   const cards = element('div', 'cards');
   for (const session of tile.sessions) {
     const card = element('div', 'card');
+    const name = `${session.ticket} session ${session.number}`;
     card.append(
-      tileButton(tile.kind, tile.label, session),
-      textBox('tip', session.ticket, session.title, session.detail, session.status),
+      tileButton(tile.kind, tile.label, { ...session, current: false, name }, () => pickSession(session)),
+      textBox('tip', session.ticket, `Session ${session.number}`, session.detail, session.status),
     );
     cards.append(card);
   }
@@ -89,7 +98,7 @@ function cardsNode(tile: DockTile): HTMLElement {
 
 function itemNode(tile: DockTile): HTMLElement {
   const stacked = tile.sessions.length > 1;
-  const item = element('div', stacked ? 'item stack' : 'item');
+  const item = element('div', stacked ? 'item hoverable stack' : 'item hoverable');
   item.dataset.ticket = tile.ticket;
   if (tile.current) item.append(element('span', 'marker'));
   if (stacked) {
@@ -97,7 +106,11 @@ function itemNode(tile: DockTile): HTMLElement {
     bridgeNode.style.width = `${tile.sessions.length * FAN_STEP}px`;
     item.append(bridgeNode, cardsNode(tile));
   } else {
-    item.append(tileButton(tile.kind, tile.label, tile));
+    item.append(
+      tileButton(tile.kind, tile.label, { ...tile, name: tile.ticket }, () => {
+        if (!tile.current) void sluis.open(tile.ticket);
+      }),
+    );
   }
   const fly = textBox(tile.callout ? 'fly show' : 'fly', tile.ticket, tile.title, tile.detail, tile.status);
   fly.addEventListener('click', () => {
@@ -147,18 +160,37 @@ function draw(update: BarUpdate): void {
   if (view.more !== undefined) nodes.push(moreNode(view.more));
   tabs.replaceChildren(...nodes);
   battery.replaceChildren(...(update.battery !== undefined ? [batteryNode(update.battery)] : []));
+  charge.textContent =
+    update.battery === undefined ? '' : `Battery ${update.battery.percent}%${update.battery.charging ? ', charging' : ''}`;
 }
 
 function tick(): void {
-  time.textContent = clockText(new Date());
+  const now = new Date();
+  time.textContent = clockText(now);
+  today.textContent = dateText(now);
 }
 
 // The window is wider than the dock, for what slides out of it; everywhere else clicks go
 // through to the windows below.
 let over = false;
+let hovered: Element[] = [];
+
+// Marked from the pointer's moves, not by `:hover`: macOS does not always send hover to a
+// window that never takes focus.
+function markHover(target: Element | null): void {
+  const next: Element[] = [];
+  for (let node = target; node !== null && node !== dock; node = node.parentElement) {
+    if (node.matches('.hoverable, .card, .tile')) next.push(node);
+  }
+  for (const node of hovered) if (!next.includes(node)) node.classList.remove('hovered');
+  for (const node of next) node.classList.add('hovered');
+  hovered = next;
+}
 
 function pointerAt(target: EventTarget | null): void {
-  const next = target instanceof Element && dock.contains(target);
+  const element = target instanceof Element && dock.contains(target) ? target : null;
+  markHover(element);
+  const next = element !== null;
   if (next === over) return;
   over = next;
   sluis.pointerOverDock(next);

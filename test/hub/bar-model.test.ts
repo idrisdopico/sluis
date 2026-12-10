@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { DIVIDER_PX, GAP_PX, TILE_PX, clockText, columnHeight, dockView, mostUrgent } from '../../app/bar-model';
+import { DIVIDER_PX, GAP_PX, TILE_PX, clockText, columnHeight, dateText, dockView, mostUrgent } from '../../app/bar-model';
 import type { TabStatus, TabView } from '../../src/domains/status';
 import { taskFrom } from '../../src/domains/task';
 
@@ -61,21 +61,37 @@ describe('dockView', () => {
     expect(dockView({ tabs, here: 'main', height: TALL }).tiles.map(tile => tile.groupStart)).toEqual([false, false, true, true]);
   });
 
-  it('stacks the tabs of one ticket into one tile, with the most urgent status', () => {
-    const tabs = [view('ABC-2', 'waiting', { workspace: 'ABC-2' }), view('ABC-2', 'working', { workspace: 'ABC-2b' }), view('ABC-3', 'done')];
-    const { tiles } = dockView({ tabs, here: 'ABC-2b', height: TALL });
+  const session = (number: number, status: TabStatus, detail = status === 'waiting' ? 'Approve the plan' : 'Building') => ({
+    number,
+    windowId: `w-${number}`,
+    status,
+    detail,
+  });
+
+  it('stacks the sessions of one tab into one tile of cards, each with its terminal', () => {
+    const tabs = [view('ABC-2', 'waiting', { sessions: [session(1, 'working'), session(2, 'waiting')] }), view('ABC-3', 'done')];
+    const { tiles } = dockView({ tabs, here: 'ABC-2', height: TALL });
     expect(tiles.map(tile => [tile.ticket, tile.sessions.length])).toEqual([
       ['ABC-2', 2],
       ['ABC-3', 1],
     ]);
     expect(tiles[0]).toMatchObject({ status: 'waiting', current: true, detail: '2 sessions · 1 needs you', callout: false });
-    expect(tiles[0]?.sessions.map(session => session.current)).toEqual([false, true]);
+    expect(tiles[0]?.sessions.map(card => [card.number, card.windowId, card.status, card.detail])).toEqual([
+      [1, 'w-1', 'working', 'Building'],
+      [2, 'w-2', 'waiting', 'Approve the plan'],
+    ]);
+  });
+
+  it('gives a tab with one terminal one card without a window: a click opens the tab', () => {
+    const [tile] = dockView({ tabs: [view('ABC-1', 'working')], here: 'main', height: TALL }).tiles;
+    expect(tile?.sessions).toEqual([{ ticket: 'ABC-1', title: 'ABC-1 title', number: 1, status: 'working', detail: 'Building' }]);
   });
 
   it('says how many sessions of a stack need you', () => {
-    const tabs = [view('ABC-2', 'waiting'), view('ABC-2', 'failed'), view('ABC-2', 'done')];
-    expect(dockView({ tabs, here: 'main', height: TALL }).tiles[0]?.detail).toBe('3 sessions · 2 need you');
-    expect(dockView({ tabs: [view('ABC-2', 'done'), view('ABC-2', 'done')], here: 'main', height: TALL }).tiles[0]?.detail).toBe('2 sessions');
+    const three = [session(1, 'waiting'), session(2, 'failed'), session(3, 'done')];
+    expect(dockView({ tabs: [view('ABC-2', 'waiting', { sessions: three })], here: 'main', height: TALL }).tiles[0]?.detail).toBe('3 sessions · 2 need you');
+    const calm = [session(1, 'done'), session(2, 'done')];
+    expect(dockView({ tabs: [view('ABC-2', 'done', { sessions: calm })], here: 'main', height: TALL }).tiles[0]?.detail).toBe('2 sessions');
   });
 
   it('measures tiles, gaps and dividers exactly', () => {
@@ -124,6 +140,12 @@ describe('mostUrgent', () => {
   it('ranks waiting, failed, working, done', () => {
     expect(mostUrgent(['done', 'failed', 'working'])).toBe('failed');
     expect(mostUrgent([])).toBeUndefined();
+  });
+});
+
+describe('dateText', () => {
+  it('gives the weekday, day and month in full', () => {
+    expect(dateText(new Date(2026, 11, 11, 9, 5), 'en-GB')).toBe('Friday 11 December');
   });
 });
 

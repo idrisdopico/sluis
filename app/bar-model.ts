@@ -6,8 +6,10 @@ export type DockKind = 'ticket' | 'idea' | 'session';
 
 export type DockSession = {
   ticket: string;
+  number: number;
+  // Its terminal: a click focuses it. Without one, a click opens the ticket's tab.
+  windowId?: string;
   status: TabStatus;
-  current: boolean;
   title: string;
   detail: string;
 };
@@ -25,7 +27,7 @@ export type DockTile = {
   detail: string;
   // Shown beside the tile without a hover: a tab you are not on that needs you.
   callout: boolean;
-  // More than one when several tabs are for the same ticket: they stack.
+  // More than one when the tab has several agent terminals: they stack.
   sessions: DockSession[];
 };
 
@@ -65,35 +67,27 @@ function stackDetail(sessions: readonly DockSession[]): string {
   return `${sessions.length} sessions${asking > 0 ? ` · ${asking} need${asking === 1 ? 's' : ''} you` : ''}`;
 }
 
-// Sessions arrive in viewTabs order, the one that needs you most first.
-function tileOf(kind: DockKind, first: DockSession, sessions: DockSession[]): Tile {
-  const status = mostUrgent(sessions.map(session => session.status)) ?? first.status;
-  const current = sessions.some(session => session.current);
-  return {
-    kind,
-    ticket: first.ticket,
-    label: label(kind, first.ticket),
-    status,
-    current,
-    title: first.title,
-    detail: sessions.length === 1 ? first.detail : stackDetail(sessions),
-    callout: !current && needsYou(status) && first.detail !== '',
-    sessions,
-  };
+function sessionsOf(tab: TabView): DockSession[] {
+  const base = { ticket: tab.task.ticket, title: tab.title };
+  if (tab.sessions === undefined) return [{ ...base, number: 1, status: tab.status, detail: tab.detail }];
+  return tab.sessions.map(({ number, windowId, status, detail }) => ({ ...base, number, ...(windowId !== undefined ? { windowId } : {}), status, detail }));
 }
 
-function tilesOf(tabs: readonly TabView[], here: string | undefined): Tile[] {
-  const groups = new Map<string, { kind: DockKind; sessions: DockSession[] }>();
-  for (const tab of tabs) {
-    const session = { ticket: tab.task.ticket, status: tab.status, current: isCurrent(tab, here), title: tab.title, detail: tab.detail };
-    const group = groups.get(tab.task.ticket);
-    if (group === undefined) groups.set(tab.task.ticket, { kind: tab.draft ?? 'ticket', sessions: [session] });
-    else group.sessions.push(session);
-  }
-  return [...groups.values()].flatMap(({ kind, sessions }) => {
-    const first = sessions[0];
-    return first === undefined ? [] : [tileOf(kind, first, sessions)];
-  });
+function tileOf(tab: TabView, here: string | undefined): Tile {
+  const kind = tab.draft ?? 'ticket';
+  const current = isCurrent(tab, here);
+  const sessions = sessionsOf(tab);
+  return {
+    kind,
+    ticket: tab.task.ticket,
+    label: label(kind, tab.task.ticket),
+    status: tab.status,
+    current,
+    title: tab.title,
+    detail: sessions.length === 1 ? tab.detail : stackDetail(sessions),
+    callout: !current && needsYou(tab.status) && tab.detail !== '',
+    sessions,
+  };
 }
 
 function withGroups(tiles: readonly Tile[]): DockTile[] {
@@ -105,7 +99,7 @@ export function columnHeight(tiles: readonly DockTile[]): number {
 }
 
 export function dockView({ tabs, here, height }: DockInput): DockView {
-  const all = tilesOf(tabs, here);
+  const all = tabs.map(tab => tileOf(tab, here));
   if (columnHeight(withGroups(all)) <= height) return { tiles: withGroups(all) };
 
   // The current tile always shows; the others fill the room in their order, the rest go in "+N".
@@ -121,6 +115,10 @@ export function dockView({ tabs, here, height }: DockInput): DockView {
     tiles: withGroups(all.filter(tile => kept.has(tile))),
     ...(status !== undefined ? { more: { count: hidden.length, status } } : {}),
   };
+}
+
+export function dateText(now: Date, locale?: string): string {
+  return new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long' }).format(now).replace(',', '');
 }
 
 export function clockText(now: Date, locale?: string): string {

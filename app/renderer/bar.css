@@ -105,8 +105,29 @@ svg {
   font-variant-numeric: tabular-nums;
 }
 
-.tile:hover {
-  filter: brightness(1.25);
+.tile.hovered {
+  filter: brightness(1.35);
+}
+
+.tile.plain.hovered {
+  background: var(--tile);
+}
+
+.hoverable {
+  position: relative;
+}
+
+.status.hoverable {
+  padding: 4px 6px;
+  border-radius: 10px;
+}
+
+.status.hovered {
+  background: var(--tile);
+}
+
+.status .fly {
+  left: 46px;
 }
 
 .tile:focus-visible {
@@ -220,14 +241,18 @@ svg {
   color: var(--failed-note);
 }
 
-.item:hover .fly,
+.hoverable.hovered > .fly,
 .fly.show {
   display: flex;
 }
 
+.fly .detail:empty {
+  display: none;
+}
+
 /* A stack: its sessions are cards on top of each other, fanned out to the right on hover. */
-.stack:hover .fly,
-.stack:focus-within .fly {
+.stack.hovered > .fly,
+.stack:focus-within > .fly {
   display: none;
 }
 
@@ -278,17 +303,17 @@ svg {
   transform: translate(12px, 12px);
 }
 
-.stack:hover .card:nth-child(2),
+.stack.hovered .card:nth-child(2),
 .stack:focus-within .card:nth-child(2) {
   transform: translateX(40px);
 }
 
-.stack:hover .card:nth-child(3),
+.stack.hovered .card:nth-child(3),
 .stack:focus-within .card:nth-child(3) {
   transform: translateX(80px);
 }
 
-.stack:hover .card:nth-child(4),
+.stack.hovered .card:nth-child(4),
 .stack:focus-within .card:nth-child(4) {
   transform: translateX(120px);
 }
@@ -307,7 +332,7 @@ svg {
   height: 32px;
 }
 
-.stack:hover .bridge {
+.stack.hovered .bridge {
   display: block;
 }
 
@@ -327,11 +352,11 @@ svg {
   white-space: nowrap;
 }
 
-.card:hover {
+.card.hovered {
   z-index: 9;
 }
 
-.card:hover .tip {
+.card.hovered .tip {
   display: flex;
 }
 

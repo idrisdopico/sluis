@@ -178,12 +178,16 @@ async function barClickSwitches({ bar, panel, opens }: SmokeApp): Promise<Check>
   return { ...check, shown: `asked for ${opens().at(-1) ?? 'nothing'} | panel ${shownPanel.isVisible() ? 'still shown' : 'hidden'}` };
 }
 
-// Two tabs for one ticket are one tile, with a card for each that a click switches to.
+// A tab with two terminals is one tile of two cards; a click on a card goes to its terminal.
 async function barStacksSessions({ bar, showBarTabs, opens }: SmokeApp): Promise<Check> {
-  const check = { name: 'dock, two sessions of one ticket', expected: 'ABC-1 ABC-2 | 2 cards | asked for ABC-2' };
+  const check = { name: 'dock, two sessions in one tab', expected: 'ABC-1 ABC-2 | 2 cards | asked for window 902' };
   const window = bar();
   if (window === undefined) return { ...check, shown: 'no bar window' };
-  showBarTabs([barTab('ABC-1', 'working', 'Building'), barTab('ABC-2', 'waiting', 'Approve the plan'), barTab('ABC-2', 'working', 'Building', 'ABC-2b')]);
+  const sessions = [
+    { number: 1, windowId: '901', status: 'waiting' as const, detail: 'Approve the plan' },
+    { number: 2, windowId: '902', status: 'working' as const, detail: 'Building' },
+  ];
+  showBarTabs([barTab('ABC-1', 'working', 'Building'), { ...barTab('ABC-2', 'waiting', 'Approve the plan'), sessions }]);
   await wait(500);
   const shown = await ask(
     window,
@@ -196,6 +200,35 @@ async function barStacksSessions({ bar, showBarTabs, opens }: SmokeApp): Promise
   await wait(300);
   showBarTabs([barTab('ABC-1', 'working', 'Building'), barTab('ABC-2', 'waiting', 'Approve the plan')]);
   return { ...check, shown: `${shown} | asked for ${opens().at(-1) ?? 'nothing'}` };
+}
+
+// The pointer over the Sluis icon, +, the clock or a tile shows its label, and moving away hides it.
+async function barShowsHovers({ bar }: SmokeApp): Promise<Check> {
+  const check = { name: 'dock, hover labels', expected: 'panel:Sluis new:New status:day tile:ABC-1 | gone after' };
+  const window = bar();
+  if (window === undefined) return { ...check, shown: 'no bar window' };
+  const shown = await ask(
+    window,
+    `(() => {
+      const move = target => target.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+      const label = (target, name) => {
+        move(target);
+        const fly = target.closest('.hoverable').querySelector(':scope > .fly');
+        const text = getComputedStyle(fly).display === 'flex' ? fly.querySelector('.key').textContent : 'hidden';
+        return name + ':' + (name === 'status' ? (/day/.test(text) ? 'day' : text) : text);
+      };
+      const parts = [
+        label(document.getElementById('panel'), 'panel'),
+        label(document.getElementById('new'), 'new'),
+        label(document.getElementById('time'), 'status'),
+        label(document.querySelector('#tabs .tile[data-ticket="ABC-1"]'), 'tile'),
+      ];
+      move(document.body);
+      const open = [...document.querySelectorAll('.fly:not(.show)')].some(fly => getComputedStyle(fly).display === 'flex');
+      return parts.join(' ') + ' | ' + (open ? 'still shown' : 'gone after');
+    })()`,
+  );
+  return { ...check, shown };
 }
 
 // Something else closes the dock's window (a close command, a tab's close): a new one shows.
@@ -224,6 +257,7 @@ export async function smokeApp(target: SmokeApp): Promise<void> {
     await barShowsTheNote(target),
     await barClickSwitches(target),
     await barStacksSessions(target),
+    await barShowsHovers(target),
     await barComesBack(target),
   ];
   for (const { name, shown, expected } of checks) {

@@ -445,15 +445,31 @@ ipcMain.handle('close', async (_event, value: unknown): Promise<CliResult> => {
   void refresh();
   return { ok: result.ok, message: result.message };
 });
+ipcMain.handle('another', async (_event, value: unknown): Promise<CliResult> => {
+  const ticket = ticketArg(value);
+  if (ticket === undefined) return { ok: false, message: 'Not a ticket key.' };
+  const result = await runCli(['another', ticket]);
+  if (result.ok) panel?.hide();
+  else notify(`No new session for ${ticket}`, result.message);
+  void refresh();
+  return { ok: result.ok, message: result.message };
+});
 ipcMain.on('hide', () => panel?.hide());
 ipcMain.on('show-panel', () => void showPanel());
 ipcMain.on('pointer-over-dock', (event, over: unknown) => {
   const window = live(bar);
   if (window !== undefined && event.sender === window.webContents) window.setIgnoreMouseEvents(over !== true, { forward: true });
 });
-ipcMain.handle('focus-window', async (_event, value: unknown): Promise<CliResult> => {
+ipcMain.handle('focus-window', async (event, value: unknown): Promise<CliResult> => {
   if (typeof value !== 'string' || !/^\d+$/.test(value)) return { ok: false, message: 'Not a window id.' };
+  // From the dock, as with a tile: an open panel would pull you back.
+  if (event.sender === live(bar)?.webContents) panel?.hide();
+  if (smoke) {
+    smokeOpens.push(`window ${value}`);
+    return { ok: true, message: '' };
+  }
   const result = await runCli(['window', value]);
+  void watchFocus();
   if (result.ok) panel?.hide();
   return { ok: result.ok, message: result.message };
 });

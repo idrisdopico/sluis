@@ -317,12 +317,13 @@ function isTabTerminal(tab: StoredTab, window: AppWindow): boolean {
 }
 
 // A tab's terminal can end up on another workspace; it is still the tab's running agent.
-function gatherTerminals(hub: Hub, tab: StoredTab): number {
-  const strays = hub.windows
-    .windows()
-    .filter(w => w.app === hub.terminal.appName && isTabTerminal(tab, w) && w.workspace !== tab.workspace);
-  for (const window of strays) hub.windows.moveWindow(window.id, tab.workspace);
-  return strays.length;
+// The ticket page the tab opened comes back with it. Returns how many terminals were brought back.
+function gatherWindows(hub: Hub, tab: StoredTab): number {
+  const elsewhere = hub.windows.windows().filter(w => w.workspace !== tab.workspace);
+  const terminals = elsewhere.filter(w => w.app === hub.terminal.appName && isTabTerminal(tab, w));
+  const pages = elsewhere.filter(w => tab.browserId !== undefined && w.id === tab.browserId && openedSinceRestart(tab));
+  for (const window of [...terminals, ...pages]) hub.windows.moveWindow(window.id, tab.workspace);
+  return terminals.length;
 }
 
 // Every way a tab ends comes through here, so nothing of it is read by a later tab of that name.
@@ -334,7 +335,7 @@ function forgetTab(hub: Hub, ticket: string): void {
 function liveTab(hub: Hub, ticket: string): StoredTab | undefined {
   const tab = hub.tabs.list().find(stored => stored.ticket === ticket);
   if (tab === undefined) return undefined;
-  const gathered = gatherTerminals(hub, tab);
+  const gathered = gatherWindows(hub, tab);
   if (gathered > 0 || hub.windows.windowCount(tab.workspace) > 0) return tab;
   forgetTab(hub, ticket);
   return undefined;
@@ -506,15 +507,16 @@ function startTab(hub: Hub, { ticket, title, url, plan, idea, free }: NewTab, re
   );
   report({ id: 'agent', label: agentLabel, state: 'done' });
 
+  let browserId: string | undefined;
   if (plan.browserUrl !== undefined) {
     report({ id: 'browser', label: `Opening the ticket in ${hub.config.browserApp}`, state: 'active' });
     const browserUrl = plan.browserUrl;
-    openOnWorkspace(hub, hub.config.browserApp, plan.workspace, () => hub.browser.openWindow(browserUrl));
+    [browserId] = openOnWorkspace(hub, hub.config.browserApp, plan.workspace, () => hub.browser.openWindow(browserUrl));
     report({ id: 'browser', label: `Ticket open in ${hub.config.browserApp}`, state: 'done' });
   } else {
     report({ id: 'browser', label: 'No ticket page to open', state: 'skipped' });
   }
-  hub.tabs.save({ ...tab, ...(terminalId !== undefined ? { terminalId } : {}) });
+  hub.tabs.save({ ...tab, ...(terminalId !== undefined ? { terminalId } : {}), ...(browserId !== undefined ? { browserId } : {}) });
 
   report(
     runsAgent
@@ -637,7 +639,8 @@ export function adoptTicket(hub: Hub, contextFile: string, created: { ticket: st
   if (fs.existsSync(session)) fs.renameSync(session, sessionFile(hub, created.ticket));
   if (wasHere) hub.windows.focusWorkspace(created.ticket);
   if (created.url !== '') {
-    openOnWorkspace(hub, hub.config.browserApp, created.ticket, () => hub.browser.openWindow(created.url));
+    const [browserId] = openOnWorkspace(hub, hub.config.browserApp, created.ticket, () => hub.browser.openWindow(created.url));
+    if (browserId !== undefined) hub.tabs.save({ ...adopted, browserId });
   }
   return `${draft.ticket} is now ${created.ticket}.`;
 }

@@ -771,6 +771,25 @@ describe('opening and closing safely', () => {
     expect(calls.terminals).toHaveLength(0);
   });
 
+  it('brings the ticket page back too when it strayed', () => {
+    openTab(fakeHub('planned', true).hub, 'ABC-1');
+    machine.windows = machine.windows.map(window => (window.id === 'b-1' ? { ...window, workspace: 'main' } : window));
+    const { hub, calls } = fakeHub('planned', true);
+
+    expect(openTab(hub, 'ABC-1')).toBe('Switched to ABC-1.');
+    expect(calls.moved).toEqual(['b-1>ABC-1']);
+  });
+
+  it('leaves a browser window alone that the tab did not open, whatever it shows', () => {
+    openTab(fakeHub('planned', true).hub, 'ABC-1');
+    machine.windows = [...machine.windows, { id: '50', workspace: 'main', app: 'Browser', title: 'ABC-1 Promo row' }];
+    const { hub, calls } = fakeHub('planned', true);
+
+    openTab(hub, 'ABC-1');
+
+    expect(calls.moved).toEqual([]);
+  });
+
   it('knows a strayed terminal titled with the bare key', () => {
     openTab(fakeHub('planned', true).hub, 'ABC-1');
     const stray = { id: '7', workspace: 'main', app: 'iTerm2', title: 'ABC-1' };

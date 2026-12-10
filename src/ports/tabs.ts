@@ -13,6 +13,8 @@ export type StoredTab = {
   contextId?: string;
   // The terminal window seen when the tab opened: its title is the agent's to change.
   terminalId?: string;
+  // The ticket page's window, known the same way.
+  browserId?: string;
 };
 
 export type TabStore = {

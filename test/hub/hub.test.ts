@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createFileTabStore } from '../../src/adapters/tabs/file';
 import { shellLine } from '../../src/adapters/terminal/iterm';
 import {
+  alignApps,
   closeChecks,
   closeTab,
   goToTab,
@@ -44,6 +45,7 @@ function fakeHub(
     failTerminal = false,
     windows = [] as AppWindow[],
     focusedWorkspace = 'main',
+    focusedWindow = undefined as string | undefined,
   } = {},
 ) {
   const calls = {
@@ -83,10 +85,14 @@ function fakeHub(
     },
     windows: {
       focusWorkspace: name => calls.focused.push(name),
-      focusWindow: id => calls.focusedWindows.push(id),
+      focusWindow: id => {
+        calls.focusedWindows.push(id);
+        focusedWindow = id;
+      },
       workspaces: () => [],
       windows: () => windows,
       focusedWorkspace: () => focusedWorkspace,
+      focusedWindow: () => focusedWindow,
       windowCount: () => windowCount,
       closeWorkspace: name => {
         calls.closedWorkspaces.push(name);
@@ -334,21 +340,37 @@ describe('goToTab', () => {
     expect(calls.terminals).toHaveLength(1);
   });
 
-  it('focuses every window of the tab, terminal last, so a click on any app stays on this tab', () => {
+  it('switches by focusing the tab\'s own terminal, not another window of the terminal app', () => {
     const { hub, calls } = fakeHub('building', true, false, {
       windows: [
         { id: '21', workspace: 'ABC-2', app: 'iTerm2', title: 'ABC-2 flow build' },
-        { id: '12', workspace: 'ABC-1', app: 'iTerm2', title: 'ABC-1 flow build' },
+        { id: '13', workspace: 'ABC-1', app: 'iTerm2', title: 'Software Update' },
         { id: '22', workspace: 'ABC-2', app: 'Dia', title: 'ABC-2: Search' },
         { id: '11', workspace: 'ABC-1', app: 'Dia', title: 'ABC-1: Promo row' },
+        { id: '12', workspace: 'ABC-1', app: 'iTerm2', title: 'ABC-1 flow build' },
       ],
     });
     openTab(hub, 'ABC-1');
     goToTab(hub, 1);
-    expect(calls.focusedWindows).toEqual(['11', '12']);
+    expect(calls.focusedWindows).toEqual(['12', '11', '12']);
 
     openTab(hub, 'ABC-1');
-    expect(calls.focusedWindows).toEqual(['11', '12', '11', '12']);
+    expect(calls.focusedWindows).toEqual(['12', '11', '12', '12', '11', '12']);
+  });
+
+  it('goes to the main workspace and lines its apps up, keeping AeroSpace\'s focused window', () => {
+    const { hub, calls } = fakeHub('building', true, false, {
+      windows: [
+        { id: '22', workspace: 'ABC-2', app: 'Dia', title: 'ABC-2: Search' },
+        { id: '31', workspace: 'main', app: 'Dia', title: 'Inbox' },
+        { id: '32', workspace: 'main', app: 'iTerm2', title: 'zsh' },
+      ],
+      focusedWindow: '32',
+    });
+
+    expect(goToTab(hub, 0)).toBe('Switched to main.');
+    expect(calls.focused).toEqual(['main']);
+    expect(calls.focusedWindows).toEqual(['31', '32']);
   });
 
   it('says so when no tab sits at that place', () => {
@@ -356,6 +378,35 @@ describe('goToTab', () => {
 
     expect(goToTab(hub, 3)).toBe('No tab at position 3.');
     expect(calls.focused).toEqual([]);
+  });
+});
+
+describe('alignApps', () => {
+  const windows: AppWindow[] = [
+    { id: '22', workspace: 'ABC-2', app: 'Dia', title: 'ABC-2: Search' },
+    { id: '21', workspace: 'ABC-2', app: 'iTerm2', title: 'ABC-2 flow build' },
+    { id: '12', workspace: 'ABC-1', app: 'iTerm2', title: 'ABC-1 flow build' },
+    { id: '11', workspace: 'ABC-1', app: 'Dia', title: 'ABC-1: Promo row' },
+    { id: '14', workspace: 'ABC-1', app: 'Notes', title: 'Notes' },
+  ];
+
+  it('makes this workspace\'s window each app\'s current one, then gives focus back', () => {
+    const { hub, calls } = fakeHub('building', true, false, { windows, focusedWindow: '12' });
+
+    alignApps(hub, 'ABC-1');
+
+    expect(calls.focusedWindows).toEqual(['11', '12']);
+  });
+
+  it('leaves apps alone that have no window on another workspace', () => {
+    const { hub, calls } = fakeHub('building', true, false, {
+      windows: windows.filter(window => window.app !== 'Dia'),
+      focusedWindow: '12',
+    });
+
+    alignApps(hub, 'ABC-1');
+
+    expect(calls.focusedWindows).toEqual([]);
   });
 });
 
@@ -404,8 +455,26 @@ describe('recordSessionEvent', () => {
     const { hub } = fakeHub('building', true);
     openTab(hub, 'ABC-1');
 
-    recordSessionEvent(hub, contextFile(), 'asked', 'Claude needs your permission\nto use Bash');
+    recordSessionEvent(hub, contextFile(), 'asked', { message: 'Claude needs your permission\nto use Bash' });
     expect(status(hub)).toEqual(['waiting', 'Claude needs your permission to use Bash']);
+  });
+
+  it('shows the tab as working again once a tool runs after a question', () => {
+    const { hub } = fakeHub('building', true);
+    openTab(hub, 'ABC-1');
+
+    recordSessionEvent(hub, contextFile(), 'asked', { message: 'Claude needs your permission' });
+    recordSessionEvent(hub, contextFile(), 'working', { subagent: true });
+    expect(status(hub)).toEqual(['working', 'Building']);
+  });
+
+  it('keeps a stopped tab waiting while a background agent goes on working', () => {
+    const { hub } = fakeHub('building', true);
+    openTab(hub, 'ABC-1');
+
+    recordSessionEvent(hub, contextFile(), 'stopped');
+    recordSessionEvent(hub, contextFile(), 'working', { subagent: true });
+    expect(status(hub)).toEqual(['waiting', 'Claude stopped']);
   });
 
   it('ignores events from a session that is not in a tab', () => {

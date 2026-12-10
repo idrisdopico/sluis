@@ -24,11 +24,11 @@ import { approvalStore, createFlow } from './setup';
 
 const USAGE = [
   'usage: sluis open <ticket>               open or switch to the ticket\'s tab',
-  '       sluis go <1-9>                    switch to the tab at that place in the list',
+  '       sluis go <0-9>                    switch to the tab at that place in the list; 0 is main',
   '       sluis tabs [--json | --alfred [query]]',
   '       sluis window <window-id>          focus that window, on whichever workspace it is',
   '       sluis session-context              SessionStart hook: the tab context of $SLUIS_CONTEXT',
-  '       sluis session-event <stopped|asked|working>   Stop, Notification and UserPromptSubmit hooks',
+  '       sluis session-event <stopped|asked|working>   Stop, Notification, UserPromptSubmit and PostToolUse hooks',
   '       sluis close <ticket> [--force]    close the tab and its windows; asks first when work is left',
   '       sluis close <ticket> --check      print what closing would warn about, as JSON',
   `       sluis approve <${GATES.join('|')}> <ticket-or-branch>`,
@@ -107,8 +107,12 @@ function sessionEvent(event: string | undefined): number {
   if (file === undefined || file === '' || !isSessionEvent(event)) return 0;
   try {
     const input: unknown = JSON.parse(fs.readFileSync(0, 'utf8') || '{}');
-    const message = typeof input === 'object' && input !== null ? Reflect.get(input, 'message') : undefined;
-    recordSessionEvent(createHub(loadHubConfig()), file, event, typeof message === 'string' ? message : undefined);
+    const field = (name: string): unknown => (typeof input === 'object' && input !== null ? Reflect.get(input, name) : undefined);
+    const message = field('message');
+    recordSessionEvent(createHub(loadHubConfig()), file, event, {
+      ...(typeof message === 'string' ? { message } : {}),
+      subagent: typeof field('agent_id') === 'string',
+    });
   } catch {
     // An unreadable event leaves the last known state.
   }
@@ -146,7 +150,7 @@ function run(args: string[]): number {
     createHub(loadHubConfig()).windows.focusWindow(first);
     return 0;
   }
-  if (command === 'go' && first !== undefined && /^[1-9]$/.test(first)) {
+  if (command === 'go' && first !== undefined && /^[0-9]$/.test(first)) {
     console.log(goToTab(createHub(loadHubConfig()), Number(first)));
     return 0;
   }

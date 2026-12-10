@@ -5,6 +5,7 @@ export type WindowManager = {
   focusWindow: (id: string) => void;
   workspaces: () => string[];
   focusedWorkspace: () => string;
+  focusedWindow: () => string | undefined;
   windows: () => AppWindow[];
   windowCount: (name: string) => number;
   closeWorkspace: (name: string) => number;

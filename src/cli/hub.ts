@@ -128,9 +128,17 @@ function sessionFile(hub: Hub, ticket: string): string {
 }
 
 // Written by the agent's Stop, Notification and UserPromptSubmit hooks in a tab.
-export function recordSessionEvent(hub: Hub, contextFile: string, event: SessionEvent, message?: string): void {
+export type SessionEventDetails = { message?: string; subagent?: boolean };
+
+export function recordSessionEvent(
+  hub: Hub,
+  contextFile: string,
+  event: SessionEvent,
+  { message, subagent = false }: SessionEventDetails = {},
+): void {
   const ticket = contextTicket(hub, contextFile);
   if (ticket === undefined) return;
+  if (event === 'working' && subagent && readSession(hub, ticket)?.message === undefined) return;
   const session: AgentSession = {
     waiting: event !== 'working',
     ...(event === 'asked' && message !== undefined && message !== '' ? { message: oneLine(message) } : {}),
@@ -206,13 +214,34 @@ function readIfPresent(file: string): string | undefined {
 // Focusing the workspace alone leaves the terminal app pointing at the last terminal you
 // used, on another tab: clicking it would take you there. So the tab's own terminal is
 // focused too, and becomes the one the terminal app brings forward.
+function tabTerminal(hub: Hub, workspace: string): AppWindow | undefined {
+  const terminals = hub.windows
+    .windows()
+    .filter(window => window.workspace === workspace && window.app === hub.terminal.appName);
+  return terminals.find(window => window.title.startsWith(`${workspace} `)) ?? terminals[0];
+}
+
+// One AeroSpace command at a time: overlapping focus commands crash AeroSpace when windows float.
 function switchToWorkspace(hub: Hub, workspace: string): void {
-  hub.windows.focusWorkspace(workspace);
-  const isTerminal = (window: AppWindow): boolean => window.app === hub.terminal.appName;
-  const own = hub.windows.windows().filter(window => window.workspace === workspace);
-  for (const window of [...own.filter(w => !isTerminal(w)), ...own.filter(isTerminal)]) {
-    hub.windows.focusWindow(window.id);
+  const terminal = workspace === MAIN_WORKSPACE ? undefined : tabTerminal(hub, workspace);
+  if (terminal === undefined) hub.windows.focusWorkspace(workspace);
+  else hub.windows.focusWindow(terminal.id);
+  alignApps(hub, workspace);
+}
+
+// Each app brings its last focused window forward when clicked, whichever workspace it is on.
+export function alignApps(hub: Hub, workspace: string): void {
+  const all = hub.windows.windows();
+  const here = all.filter(window => window.workspace === workspace);
+  const elsewhere = new Set(all.filter(window => window.workspace !== workspace).map(window => window.app));
+  const kept = here.find(window => window.id === hub.windows.focusedWindow());
+  const toFocus = new Map<string, AppWindow>();
+  for (const window of here) {
+    if (elsewhere.has(window.app) && window.app !== kept?.app && !toFocus.has(window.app)) toFocus.set(window.app, window);
   }
+  if (toFocus.size === 0) return;
+  for (const window of toFocus.values()) hub.windows.focusWindow(window.id);
+  if (kept !== undefined) hub.windows.focusWindow(kept.id);
 }
 
 function liveTab(hub: Hub, ticket: string): StoredTab | undefined {
@@ -395,6 +424,10 @@ export function listTabs(hub: Hub): TabView[] {
 }
 
 export function goToTab(hub: Hub, position: number): string {
+  if (position === 0) {
+    switchToWorkspace(hub, MAIN_WORKSPACE);
+    return `Switched to ${MAIN_WORKSPACE}.`;
+  }
   const view = listTabs(hub)[position - 1];
   if (view === undefined) return `No tab at position ${position}.`;
   switchToWorkspace(hub, view.workspace);

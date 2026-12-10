@@ -50,6 +50,7 @@ export function createAerospace(): WindowManager {
         aerospace(['list-windows', '--all', '--json', '--format', '%{window-id} %{workspace} %{app-name} %{window-title}']),
       ),
     focusedWorkspace: () => aerospace(['list-workspaces', '--focused']).trim(),
+    focusedWindow: () => aerospace(['list-windows', '--focused', '--format', '%{window-id}']).trim() || undefined,
     workspaces: () =>
       aerospace(['list-workspaces', '--all'])
         .split('\n')

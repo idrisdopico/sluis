@@ -19,6 +19,7 @@ Check: the test reads `hub.windows.focusedWorkspace()` and `hub.windows.windows(
 **3. One AeroSpace command at a time, synchronous, in one process.**
 Why: overlapping focus commands crashed AeroSpace when windows float (decision 2026-12-10).
 Check: no `Promise.all`, no async `execFile` around a focus, move or close command. A new entry point that switches tabs goes through `switchToWorkspace`.
+The app is the exception: it never waits on AeroSpace with `execFileSync`, because AeroSpace asks the app about its windows while it runs a command, and a main thread that waits cannot answer. Every switch then took 1.5 s (decision 2026-12-10). The app sends its AeroSpace commands one at a time through `oneAtATime` in `app/aerospace-calls.ts`; `test/hub/aerospace-calls.test.ts` fails on a new `execFileSync` in `app/`.
 
 **4. Do not find a window by its title in new code.**
 Why: the title is not ours to keep. A live tab's terminal was titled with the bare ticket key on 2026-12-10, which the current match (`key` plus a space) misses. H2 depends on this today.

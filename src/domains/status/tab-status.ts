@@ -14,8 +14,8 @@ export type Tab = {
   workspace: string;
   windows: TabWindow[];
   current: boolean;
-  // Opened from an idea: no ticket exists yet.
-  draft?: true;
+  // Opened from an idea (no ticket exists yet), or a session that never gets one.
+  draft?: 'idea' | 'session';
 };
 
 export type TabView = Tab & {
@@ -52,11 +52,17 @@ export function closeWarnings(view: TabView, pendingWork: readonly string[], now
   ];
 }
 
+function draftDetail(tab: Tab, { status, detail }: { status: TabStatus; detail: string }): { detail?: string } {
+  if (tab.draft === 'idea' && detail === 'Planning') return { detail: 'Planning your idea' };
+  if (tab.draft === 'session' && status === 'working') return { detail: 'Your own session, no ticket' };
+  return {};
+}
+
 export function viewTabs(tabs: readonly Tab[]): TabView[] {
   return tabs
     .map(tab => {
       const status = statusOf(tab.task, tab.session);
-      return { ...tab, ...status, ...(tab.draft === true && status.detail === 'Planning' ? { detail: 'Planning your idea' } : {}) };
+      return { ...tab, ...status, ...draftDetail(tab, status) };
     })
     .sort(
       (a, b) =>

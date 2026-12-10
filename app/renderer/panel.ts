@@ -19,6 +19,7 @@ type Row =
   | { kind: 'tab'; tab: TabView; position: number }
   | { kind: 'new'; ticket: string }
   | { kind: 'idea'; text: string }
+  | { kind: 'session'; text: string }
   | { kind: 'main' }
   | { kind: 'window'; window: TabWindow; ticket: string };
 
@@ -70,7 +71,8 @@ function rows(): Row[] {
   const main: Row[] = needle === '' || MAIN_WORKSPACE.includes(needle) ? [{ kind: 'main' }] : [];
   // Text that is no ticket key can be an idea for a new one; last, so a search still wins ⏎.
   const idea: Row[] = text.length >= 3 && !TICKET.test(key) ? [{ kind: 'idea', text }] : [];
-  return [...(TICKET.test(key) && !known ? [{ kind: 'new' as const, ticket: key }] : []), ...main, ...withWindows, ...idea];
+  const session: Row[] = TICKET.test(key) ? [] : [{ kind: 'session', text }];
+  return [...(TICKET.test(key) && !known ? [{ kind: 'new' as const, ticket: key }] : []), ...main, ...withWindows, ...idea, ...session];
 }
 
 function element<K extends keyof HTMLElementTagNameMap>(
@@ -149,6 +151,10 @@ function rowNode(row: Row, isSelected: boolean): HTMLLIElement {
     item.dataset.status = 'new';
     line.append(element('span', 'key', 'New ticket'), element('span', 'title', row.text));
     main.append(line, element('div', 'detail', 'Plans it in a new tab; the ticket is made from the plan'));
+  } else if (row.kind === 'session') {
+    item.dataset.status = 'new';
+    line.append(element('span', 'key', 'New session'), element('span', 'title', row.text === '' ? 'No ticket' : row.text));
+    main.append(line, element('div', 'detail', row.text === '' ? 'Claude in a tab of its own, in your main checkout' : 'Sends this to Claude in a tab of its own, no ticket'));
   } else if (row.kind === 'new') {
     item.dataset.status = 'new';
     line.append(element('span', 'key', row.ticket), element('span', 'title', 'Open new tab'));
@@ -223,7 +229,7 @@ async function focusWindow(id: string): Promise<void> {
 function showWindows(show: boolean): boolean {
   const all = rows();
   const row = all[selected];
-  if (row === undefined || row.kind === 'new' || row.kind === 'idea' || row.kind === 'main') return false;
+  if (row === undefined || row.kind === 'new' || row.kind === 'idea' || row.kind === 'session' || row.kind === 'main') return false;
   const ticket = row.kind === 'tab' ? row.tab.task.ticket : row.ticket;
   if (!show && expanded === undefined) return false;
   if (show && (row.kind === 'window' || expanded === ticket)) return false;
@@ -246,11 +252,11 @@ async function openSelected(): Promise<void> {
     if (!result.ok) say(result.message, true);
     return;
   }
-  if (row.kind === 'idea') {
+  if (row.kind === 'idea' || row.kind === 'session') {
     setOpening(true);
-    say('Starting a plan for your idea…');
+    say(row.kind === 'idea' ? 'Starting a plan for your idea…' : 'Starting a session…');
     try {
-      const result = await sluis.idea(row.text);
+      const result = row.kind === 'idea' ? await sluis.idea(row.text) : await sluis.session(row.text);
       say(result.ok ? '' : result.message, !result.ok);
     } finally {
       setOpening(false);

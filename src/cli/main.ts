@@ -17,6 +17,7 @@ import {
   isSessionEvent,
   listTabs,
   openIdeaWithProgress,
+  openSessionWithProgress,
   openTabWithProgress,
   recordSessionEvent,
   sessionContext,
@@ -28,6 +29,7 @@ import { approvalStore, createFlow } from './setup';
 const USAGE = [
   'usage: sluis open <ticket>               open or switch to the ticket\'s tab',
   '       sluis idea <text>                 plan a new ticket from an idea, in a draft tab',
+  '       sluis session [text]              a tab with an agent and no ticket; text is its first message',
   '       sluis go <0-9>                    switch to the tab at that place in the list; 0 is main',
   '       sluis tabs [--json | --alfred [query]]',
   '       sluis window <window-id>          focus that window, on whichever workspace it is',
@@ -154,6 +156,10 @@ function run(args: string[]): number {
   if (command === 'tabs') return tabs(first, second);
   if (command === 'open' && first) {
     console.log(openTabWithProgress(createHub(loadHubConfig()), first.toUpperCase()));
+    return 0;
+  }
+  if (command === 'session') {
+    console.log(openSessionWithProgress(createHub(loadHubConfig()), args.slice(1).join(' ')));
     return 0;
   }
   if (command === 'idea') {

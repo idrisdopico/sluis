@@ -14,6 +14,7 @@ import {
   goToTab,
   listTabs,
   openIdea,
+  openSession,
   openTab,
   openTabWithProgress,
   progressFile,
@@ -59,10 +60,11 @@ function fakeHub(
     closedWorkspaces: [] as string[],
     focusedWindows: [] as string[],
     moved: [] as string[],
+    worktrees: [] as string[],
   };
   const hub: Hub = {
     config: {
-      flow: { adapter: 'plugin', artifactRoot: '/artifacts', handoffState: 'In Review' },
+      flow: { adapter: 'plugin', artifactRoot: '/artifacts', handoffState: 'In Review', mainCheckout: '/repo' },
       agentCommand: 'agent --model opus',
       browserApp: 'Browser',
       stateDir,
@@ -129,6 +131,7 @@ function fakeHub(
       topLevel: () => undefined,
       gitAlias: () => undefined,
       pendingWork: () => pendingWork,
+      freshDetachedWorktree: (checkout, dir) => calls.worktrees.push(`${checkout} ${dir}`),
     },
   };
   return { hub, calls };
@@ -568,8 +571,43 @@ describe('opening a tab from an idea', () => {
     expect(adoptTicket(hub, draftContext('NEW-1'), { ticket: 'ABC-9', url: '' })).toBeUndefined();
   });
 
+  it('plans in the clean ideas worktree, never in a checkout whose branch names another ticket', () => {
+    const { hub, calls } = fakeHub('new', false);
+    openIdea(hub, 'Skip button on preroll ads');
+
+    expect(calls.worktrees).toEqual(['/repo /repo/.claude/worktrees/sluis-ideas']);
+    expect(calls.terminals[0]?.dir).toBe('/repo/.claude/worktrees/sluis-ideas');
+    const context = sessionContext(hub, draftContext('NEW-1')) ?? '';
+    expect(context).toContain('no ticket exists yet');
+    expect(context).not.toContain('Flow files');
+    expect(context).not.toContain('Stage now');
+  });
+
   it('refuses an empty idea', () => {
     expect(() => openIdea(fakeHub('new', false).hub, '   ')).toThrow('Type the idea first.');
+  });
+});
+
+describe('a session without a ticket', () => {
+  it('starts the agent in the main checkout with nothing to look up, plan or show', () => {
+    const { hub, calls } = fakeHub('new', false);
+
+    expect(openSession(hub, '')).toBe('Opened SESSION-1 on workspace SESSION-1, Agent is waiting for you.');
+    expect(calls.terminals[0]).toMatchObject({ dir: '/repo', command: 'agent --model opus' });
+    expect(calls.fetched).toBe(0);
+    expect(calls.browsers).toEqual([]);
+    expect(listTabs(hub).map(tab => [tab.task.ticket, tab.title, tab.detail])).toEqual([
+      ['SESSION-1', 'Session', 'Your own session, no ticket'],
+    ]);
+  });
+
+  it('sends what you typed as the first message, and never turns into a ticket', () => {
+    const { hub, calls } = fakeHub('new', false);
+    openSession(hub, 'Why is the playground slow?');
+
+    expect(calls.terminals[0]?.command).toBe("agent --model opus 'Why is the playground slow?'");
+    expect(adoptTicket(hub, contextOf('SESSION-1'), { ticket: 'ABC-7', url: '' })).toBeUndefined();
+    expect(sessionContext(hub, contextOf('SESSION-1'))).toContain('there is no ticket or flow for it');
   });
 });
 

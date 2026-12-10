@@ -288,6 +288,13 @@ ipcMain.handle('idea', async (_event, value: unknown): Promise<CliResult> => {
   void refresh();
   return { ok: result.ok, message: result.message };
 });
+ipcMain.handle('session', async (_event, value: unknown): Promise<CliResult> => {
+  const result = await runCli(['session', ...(typeof value === 'string' && value.trim() !== '' ? [value] : [])]);
+  if (result.ok) panel?.hide();
+  else await showPanel(false);
+  void refresh();
+  return { ok: result.ok, message: result.message };
+});
 ipcMain.handle('close-check', async (_event, value: unknown): Promise<string[]> => {
   const ticket = ticketArg(value);
   if (ticket === undefined) return ['Not a ticket key.'];

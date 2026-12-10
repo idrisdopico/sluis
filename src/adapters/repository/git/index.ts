@@ -40,6 +40,20 @@ export function createGitRepository(): Repository {
         return undefined;
       }
     },
+    freshDetachedWorktree: (checkout, dir) => {
+      let base = 'origin/main';
+      try {
+        base = git(checkout, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']) || base;
+      } catch {
+        // No remote HEAD recorded: main is the usual default.
+      }
+      git(checkout, ['fetch', '--quiet', 'origin', base.replace(/^origin\//, '')]);
+      if (!fs.existsSync(dir)) {
+        git(checkout, ['worktree', 'add', '--quiet', '--detach', dir, base]);
+        return;
+      }
+      if (git(dir, ['status', '--porcelain']) === '') git(dir, ['checkout', '--quiet', '--detach', base]);
+    },
     pendingWork: dir => {
       if (!fs.existsSync(dir)) return [];
       try {

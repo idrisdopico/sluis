@@ -7,6 +7,8 @@ export type StoredTab = {
   openedAt: string;
   // A draft tab, opened from an idea before its ticket exists.
   idea?: string;
+  // A session without a ticket or flow.
+  free?: true;
   // The draft id a tab had before it got its ticket: its agent's hooks still name that one.
   contextId?: string;
 };

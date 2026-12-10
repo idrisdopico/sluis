@@ -15,6 +15,7 @@ export type SluisBridge = {
   tabs: () => Promise<TabView[]>;
   open: (ticket: string) => Promise<CliResult>;
   idea: (text: string) => Promise<CliResult>;
+  session: (text: string) => Promise<CliResult>;
   closeCheck: (ticket: string) => Promise<string[]>;
   close: (ticket: string) => Promise<CliResult>;
   focusWindow: (id: string) => Promise<CliResult>;

@@ -2,12 +2,11 @@ import type { TabView } from '../src/domains/status';
 
 import type { AskShown } from './ask-view';
 import type { Battery } from './battery';
-import type { BarLayout } from './bar-window';
 import type { OpenStep } from '../src/domains/workspace';
 
 export type CliResult = { ok: boolean; message: string };
 
-export type BarUpdate = { tabs: TabView[]; here: string | undefined; layout: BarLayout; battery?: Battery };
+export type BarUpdate = { tabs: TabView[]; here: string | undefined; battery?: Battery };
 
 export type OpenProgress =
   | { type: 'start'; ticket: string }
@@ -26,6 +25,7 @@ export type SluisBridge = {
   goMain: () => Promise<CliResult>;
   hide: () => void;
   showPanel: () => void;
+  pointerOverDock: (over: boolean) => void;
   onBar: (listener: (update: BarUpdate) => void) => void;
   onTabs: (listener: (tabs: TabView[]) => void) => void;
   onShown: (listener: (prefix: string, workspace: string | undefined) => void) => void;

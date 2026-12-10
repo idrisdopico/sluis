@@ -1,16 +1,20 @@
 :root {
   --text: #f5f5f7;
   --secondary: #d1d1d6;
-  --glass: #1c1c1ecc;
+  --glass: #1c1c1e99;
   --edge: #ffffff33;
+  --tile: #ffffff1a;
   --current: #ffffff38;
-  --hover: #ffffff1a;
+  --card: #3c3c41f2;
+  --card-current: #6a6a70f2;
   --working: #0a84ff;
   --waiting: #ff9f0a;
-  --waiting-tint: #ff9f0a47;
+  --waiting-tint: #ff9f0a52;
+  --waiting-card: #7a5416f2;
   --waiting-note: #ffd28a;
   --failed: #ff453a;
-  --failed-tint: #ff453a47;
+  --failed-tint: #ff453a52;
+  --failed-card: #7a2a26f2;
   --failed-note: #ffc2bd;
   --done: #30d158;
 }
@@ -26,10 +30,16 @@ body {
   overflow: hidden;
   background: transparent;
   color: var(--text);
-  font: 13px/1 -apple-system, BlinkMacSystemFont, sans-serif;
+  font: 13px/1.35 -apple-system, BlinkMacSystemFont, sans-serif;
   -webkit-user-select: none;
   user-select: none;
   cursor: default;
+}
+
+body {
+  display: flex;
+  align-items: center;
+  padding: 12px;
 }
 
 button {
@@ -38,218 +48,299 @@ button {
   cursor: default;
 }
 
-.bar {
-  display: flex;
-  align-items: center;
-  height: 100%;
-}
-
-.capsule {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  height: 100%;
-}
-
-/* One capsule across a screen without a notch; the window is the capsule's size. */
-.bar.flat {
-  padding: 0 6px;
-  border-radius: 16px;
-  background: var(--glass);
-  border: 1px solid var(--edge);
-  box-shadow: inset 0 1px 0 #ffffff40;
-}
-
-.bar.flat #left {
-  flex: 1 1 0;
-}
-
-.bar.flat #right {
-  flex: none;
-}
-
-/* Two capsules beside the notch, inside the strip macOS keeps free of windows. */
-.bar.notch {
-  justify-content: space-between;
-  padding: 2px 8px;
-}
-
-.bar.notch .capsule {
-  padding: 0 4px;
-  border-radius: 14px;
-  background: var(--glass);
-  border: 1px solid var(--edge);
-  box-shadow: inset 0 1px 0 #ffffff40;
-}
-
-.bar.notch #right {
-  padding: 0 12px 0 3px;
-}
-
-#tabs {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-}
-
-#right {
-  gap: 14px;
-}
-
-.spacer {
-  flex: 1;
-}
-
-.icon {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 22px;
-  border: 0;
-  border-radius: 11px;
-  background: transparent;
-}
-
-.icon svg {
+svg {
   fill: none;
   stroke: var(--text);
-  stroke-width: 1.6;
+  stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
-#new svg {
-  stroke: var(--secondary);
-}
-
-.pill {
+.dock {
   display: flex;
-  flex: none;
+  flex-direction: column;
   align-items: center;
-  gap: 7px;
-  height: 22px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 11px;
-  background: transparent;
-  white-space: nowrap;
+  gap: 12px;
+  width: 68px;
+  padding: 12px 0;
+  border-radius: 24px;
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  box-shadow: inset 0 1px 0 #ffffff40, 0 12px 32px #00000059;
 }
 
-.bar.flat .pill,
-.bar.flat .icon {
-  height: 24px;
-  border-radius: 12px;
+#tabs {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
 }
 
-.icon:hover,
-.pill:hover {
-  background: var(--hover);
-}
-
-.pill .key {
-  font-weight: 600;
-}
-
-.pill .title {
-  max-width: 220px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.pill .note {
-  max-width: 160px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-
-[data-status='working'] .dot {
-  background: var(--working);
-}
-
-[data-status='waiting'] .dot {
-  background: var(--waiting);
-}
-
-[data-status='failed'] .dot {
-  background: var(--failed);
-}
-
-[data-status='done'] .dot {
-  background: var(--done);
-}
-
-.pill[data-status='waiting'],
-.pill[data-status='waiting']:hover {
-  background: var(--waiting-tint);
-}
-
-.pill[data-status='failed'],
-.pill[data-status='failed']:hover {
-  background: var(--failed-tint);
-}
-
-.pill[data-status='waiting'] .note {
-  color: var(--waiting-note);
-}
-
-.pill[data-status='failed'] .note {
-  color: var(--failed-note);
-}
-
-.pill.current,
-.pill.current:hover {
-  background: var(--current);
-  box-shadow: inset 0 1px 0 #ffffff80, inset 0 0 0 1px var(--edge);
-}
-
-.pill.more {
-  background: #ffffff14;
+#tabs:empty + .divider {
+  display: none;
 }
 
 .divider {
   flex: none;
-  width: 1px;
-  height: 14px;
-  margin: 0 6px;
-  background: #ffffff4d;
+  width: 32px;
+  height: 1px;
+  background: #ffffff40;
 }
 
-#battery {
+.tile {
+  position: relative;
   display: flex;
   align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 13px;
+  background: var(--tile);
+  box-shadow: inset 0 1px 0 #ffffff26;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.tile:hover {
+  filter: brightness(1.25);
+}
+
+.tile:focus-visible {
+  outline: 2px solid var(--working);
+  outline-offset: 2px;
+}
+
+.tile.lit {
+  background: #ffffff2e;
+  box-shadow: inset 0 1px 0 #ffffff59;
+}
+
+.tile.plain {
+  background: transparent;
+  box-shadow: none;
+}
+
+.tile.current {
+  background: var(--current);
+  box-shadow: inset 0 1px 0 #ffffff80, inset 0 0 0 1px #ffffff40;
+}
+
+.tile[data-status='waiting'] {
+  background: var(--waiting-tint);
+}
+
+.tile[data-status='failed'] {
+  background: var(--failed-tint);
+}
+
+.dot {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #26272b;
+}
+
+[data-status='working'] > .dot {
+  background: var(--working);
+}
+
+[data-status='waiting'] > .dot {
+  background: var(--waiting);
+}
+
+[data-status='failed'] > .dot {
+  background: var(--failed);
+}
+
+[data-status='done'] > .dot {
+  background: var(--done);
+}
+
+.item {
+  position: relative;
+  width: 44px;
+  height: 44px;
+}
+
+.marker {
+  position: absolute;
+  top: 19px;
+  left: -10px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text);
+}
+
+.fly {
+  position: absolute;
+  top: 50%;
+  left: 60px;
+  z-index: 5;
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+  width: max-content;
+  max-width: 300px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #1c1c1eeb;
+  border: 1px solid var(--edge);
+  box-shadow: 0 8px 24px #00000059;
+  transform: translateY(-50%);
+  white-space: nowrap;
+}
+
+.fly span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fly .key,
+.tip .key {
+  font-weight: 600;
+}
+
+.detail {
+  color: var(--secondary);
+}
+
+.detail[data-status='waiting'] {
+  color: var(--waiting-note);
+}
+
+.detail[data-status='failed'] {
+  color: var(--failed-note);
+}
+
+.item:hover .fly,
+.fly.show {
+  display: flex;
+}
+
+/* A stack: its sessions are cards on top of each other, fanned out to the right on hover. */
+.stack:hover .fly,
+.stack:focus-within .fly {
+  display: none;
+}
+
+.card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 44px;
+  height: 44px;
+  transition: transform 0.2s ease-out;
+}
+
+.card .tile {
+  border: 1px solid var(--edge);
+  background: var(--card);
+  box-shadow: inset 0 1px 0 #ffffff33, 0 4px 12px #00000040;
+}
+
+.card .tile.current {
+  background: var(--card-current);
+  box-shadow: inset 0 1px 0 #ffffff80, 0 4px 12px #00000040;
+}
+
+.card .tile[data-status='waiting'] {
+  background: var(--waiting-card);
+}
+
+.card .tile[data-status='failed'] {
+  background: var(--failed-card);
+}
+
+.card:nth-child(1) {
+  z-index: 4;
+}
+
+.card:nth-child(2) {
+  z-index: 3;
+  transform: translate(5px, 5px);
+}
+
+.card:nth-child(3) {
+  z-index: 2;
+  transform: translate(10px, 10px);
+}
+
+.card:nth-child(4) {
+  z-index: 1;
+  transform: translate(15px, 15px);
+}
+
+.stack:hover .card:nth-child(2),
+.stack:focus-within .card:nth-child(2) {
+  transform: translateX(52px);
+}
+
+.stack:hover .card:nth-child(3),
+.stack:focus-within .card:nth-child(3) {
+  transform: translateX(104px);
+}
+
+.stack:hover .card:nth-child(4),
+.stack:focus-within .card:nth-child(4) {
+  transform: translateX(156px);
+}
+
+.cards {
+  position: absolute;
+  inset: 0;
+}
+
+/* Keeps the hover alive in the gaps between fanned-out cards. */
+.bridge {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: none;
+  height: 44px;
+}
+
+.stack:hover .bridge {
+  display: block;
+}
+
+.tip {
+  position: absolute;
+  bottom: 54px;
+  left: 0;
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+  width: max-content;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #1c1c1eeb;
+  border: 1px solid var(--edge);
+  box-shadow: 0 8px 24px #00000059;
+  white-space: nowrap;
+}
+
+.card:hover {
+  z-index: 9;
+}
+
+.card:hover .tip {
+  display: flex;
+}
+
+.status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   gap: 5px;
-}
-
-#battery svg {
-  fill: none;
-}
-
-#battery .case {
-  stroke: var(--secondary);
-  stroke-width: 1.2;
-}
-
-#battery .level {
-  fill: var(--text);
-}
-
-#battery .bolt {
-  fill: var(--text);
-  stroke: #1c1c1e;
-  stroke-width: 0.8;
+  padding-bottom: 2px;
 }
 
 #time {
@@ -257,13 +348,23 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
-#date,
-#time,
-#attention {
-  white-space: nowrap;
+#battery svg .case {
+  stroke: var(--secondary);
+  stroke-width: 1.2;
 }
 
-#attention:empty,
-#battery:empty {
-  display: none;
+#battery svg .level {
+  fill: var(--text);
+  stroke: none;
+}
+
+#battery svg .bolt {
+  fill: var(--working);
+  stroke: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    transition: none;
+  }
 }

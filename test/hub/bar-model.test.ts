@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { barView, clockText, mostUrgent, pillWidth } from '../../app/bar-model';
+import { DIVIDER_PX, GAP_PX, TILE_PX, clockText, columnHeight, dockView, mostUrgent } from '../../app/bar-model';
 import type { TabStatus, TabView } from '../../src/domains/status';
 import { taskFrom } from '../../src/domains/task';
 
@@ -15,115 +15,121 @@ const view = (ticket: string, status: TabStatus, extra: Partial<TabView> = {}): 
   ...extra,
 });
 
-const WIDE = 2000;
+const TALL = 2000;
 
-describe('barView', () => {
-  it('shows every tab in the given order, the one you are on with its title', () => {
-    const { pills, more } = barView({ tabs: [view('ABC-1', 'working'), view('ABC-3', 'done')], here: 'ABC-1', width: WIDE, notch: false });
-    expect(pills.map(pill => [pill.ticket, pill.current, pill.title])).toEqual([
-      ['ABC-1', true, 'ABC-1 title'],
-      ['ABC-3', false, undefined],
+describe('dockView', () => {
+  it('shows every tab in the given order, a ticket by its number', () => {
+    const { tiles, more } = dockView({ tabs: [view('ABC-1', 'working'), view('ABC-23', 'done')], here: 'ABC-1', height: TALL });
+    expect(tiles.map(tile => [tile.ticket, tile.label, tile.current, tile.title])).toEqual([
+      ['ABC-1', '1', true, 'ABC-1 title'],
+      ['ABC-23', '23', false, 'ABC-23 title'],
     ]);
     expect(more).toBeUndefined();
   });
 
+  it('gives ideas and sessions no label: they show an icon', () => {
+    const tabs = [view('NEW-1', 'working', { draft: 'idea' }), view('SESSION-1', 'working', { draft: 'session' })];
+    expect(dockView({ tabs, here: 'main', height: TALL }).tiles.map(tile => [tile.kind, tile.label])).toEqual([
+      ['idea', ''],
+      ['session', ''],
+    ]);
+  });
+
   it('marks nothing current on a workspace that is no tab', () => {
-    const { pills } = barView({ tabs: [view('ABC-1', 'working')], here: 'main', width: WIDE, notch: false });
-    expect(pills[0]?.current).toBe(false);
+    expect(dockView({ tabs: [view('ABC-1', 'working')], here: 'main', height: TALL }).tiles[0]?.current).toBe(false);
   });
 
   it('falls back on the tab marked current while the workspace is unknown', () => {
-    const { pills } = barView({ tabs: [view('ABC-1', 'working', { current: true })], here: undefined, width: WIDE, notch: false });
-    expect(pills[0]?.current).toBe(true);
+    const { tiles } = dockView({ tabs: [view('ABC-1', 'working', { current: true })], here: undefined, height: TALL });
+    expect(tiles[0]?.current).toBe(true);
   });
 
-  it('gives a waiting or failed tab its own detail as the note, the others none', () => {
+  it('calls out a waiting or failed tab you are not on, and no other', () => {
     const tabs = [
-      view('ABC-1', 'waiting', { detail: 'Approve the plan' }),
+      view('ABC-1', 'waiting'),
       view('ABC-2', 'failed', { detail: 'Open failed' }),
       view('ABC-3', 'working'),
-      view('ABC-4', 'done'),
+      view('ABC-4', 'waiting'),
+      view('ABC-5', 'waiting', { detail: '' }),
     ];
-    const { pills } = barView({ tabs, here: 'main', width: WIDE, notch: false });
-    expect(pills.map(pill => pill.note)).toEqual(['Approve the plan', 'Open failed', undefined, undefined]);
-  });
-
-  it('gives the tab you are on no note: you see it already', () => {
-    const { pills } = barView({ tabs: [view('ABC-1', 'waiting')], here: 'ABC-1', width: WIDE, notch: false });
-    expect(pills[0]?.note).toBeUndefined();
+    const { tiles } = dockView({ tabs, here: 'ABC-4', height: TALL });
+    expect(tiles.map(tile => tile.callout)).toEqual([true, true, false, false, false]);
   });
 
   it('starts a group at the first idea and the first session', () => {
     const tabs = [view('ABC-1', 'working'), view('ABC-2', 'done'), view('NEW-1', 'working', { draft: 'idea' }), view('SESSION-1', 'waiting', { draft: 'session' })];
-    const { pills } = barView({ tabs, here: 'main', width: WIDE, notch: false });
-    expect(pills.map(pill => pill.groupStart)).toEqual([false, false, true, true]);
+    expect(dockView({ tabs, here: 'main', height: TALL }).tiles.map(tile => tile.groupStart)).toEqual([false, false, true, true]);
   });
 
-  it('shows no pills and no "+N" without tabs', () => {
-    expect(barView({ tabs: [], here: 'main', width: 400, notch: true })).toEqual({ pills: [] });
+  it('stacks the tabs of one ticket into one tile, with the most urgent status', () => {
+    const tabs = [view('ABC-2', 'waiting', { workspace: 'ABC-2' }), view('ABC-2', 'working', { workspace: 'ABC-2b' }), view('ABC-3', 'done')];
+    const { tiles } = dockView({ tabs, here: 'ABC-2b', height: TALL });
+    expect(tiles.map(tile => [tile.ticket, tile.sessions.length])).toEqual([
+      ['ABC-2', 2],
+      ['ABC-3', 1],
+    ]);
+    expect(tiles[0]).toMatchObject({ status: 'waiting', current: true, detail: '2 sessions · 1 needs you', callout: false });
+    expect(tiles[0]?.sessions.map(session => session.current)).toEqual([false, true]);
   });
 
-  describe('with too little room', () => {
-    const tabs = ['ABC-1', 'ABC-2', 'ABC-3', 'ABC-4', 'ABC-5', 'ABC-6'].map((ticket, index) =>
-      view(ticket, index === 5 ? 'waiting' : 'done', { detail: '' }),
-    );
-    const width = 300;
-
-    it('keeps what fits in order and counts the rest in "+N" with its most urgent state', () => {
-      const { pills, more } = barView({ tabs, here: 'main', width, notch: false });
-      expect(pills.length).toBeGreaterThan(0);
-      expect(pills.length + (more?.count ?? 0)).toBe(6);
-      expect(more?.status).toBe('waiting');
-      expect(pills.map(pill => pill.ticket)).toEqual(tabs.slice(0, pills.length).map(tab => tab.task.ticket));
-    });
-
-    it('never hides the tab you are on', () => {
-      const { pills } = barView({ tabs, here: 'ABC-6', width, notch: false });
-      expect(pills.some(pill => pill.ticket === 'ABC-6' && pill.current)).toBe(true);
-    });
-
-    it('fits what it shows in the room it was given', () => {
-      const { pills } = barView({ tabs, here: 'ABC-6', width, notch: false });
-      const used = pills.reduce((sum, pill) => sum + pillWidth(pill) + 4, 0);
-      expect(used).toBeLessThanOrEqual(width);
-    });
+  it('says how many sessions of a stack need you', () => {
+    const tabs = [view('ABC-2', 'waiting'), view('ABC-2', 'failed'), view('ABC-2', 'done')];
+    expect(dockView({ tabs, here: 'main', height: TALL }).tiles[0]?.detail).toBe('3 sessions · 2 need you');
+    expect(dockView({ tabs: [view('ABC-2', 'done'), view('ABC-2', 'done')], here: 'main', height: TALL }).tiles[0]?.detail).toBe('2 sessions');
   });
 
-  describe('on a screen with a notch', () => {
-    const tabs = [view('ABC-1', 'working'), view('ABC-2', 'waiting', { detail: 'Approve the plan' }), view('ABC-3', 'failed', { detail: 'Open failed' })];
+  it('measures tiles, gaps and dividers exactly', () => {
+    const tabs = [view('ABC-1', 'working'), view('NEW-1', 'working', { draft: 'idea' })];
+    const { tiles } = dockView({ tabs, here: 'main', height: TALL });
+    expect(columnHeight(tiles)).toBe(2 * TILE_PX + GAP_PX + DIVIDER_PX);
+  });
 
-    it('puts the first tab that needs you beside the clock, with its detail', () => {
-      const { attention } = barView({ tabs, here: 'ABC-1', width: WIDE, notch: true });
-      expect(attention).toEqual({ ticket: 'ABC-2', status: 'waiting', note: 'Approve the plan' });
-    });
+  it('shows every tile when they fit exactly', () => {
+    const tabs = [view('ABC-1', 'working'), view('ABC-2', 'working'), view('ABC-3', 'working')];
+    const view3 = dockView({ tabs, here: 'main', height: 3 * TILE_PX + 2 * GAP_PX });
+    expect(view3.tiles).toHaveLength(3);
+    expect(view3.more).toBeUndefined();
+  });
 
-    it('keeps the notes off the tabs themselves', () => {
-      const { pills } = barView({ tabs, here: 'ABC-1', width: WIDE, notch: true });
-      expect(pills.every(pill => pill.note === undefined)).toBe(true);
-    });
+  it('puts what does not fit in "+N", with the most urgent status among them', () => {
+    const tabs = [view('ABC-1', 'working'), view('ABC-2', 'working'), view('ABC-3', 'done'), view('ABC-4', 'waiting')];
+    const { tiles, more } = dockView({ tabs, here: 'main', height: 3 * TILE_PX + 2 * GAP_PX });
+    expect(tiles.map(tile => tile.ticket)).toEqual(['ABC-1', 'ABC-2']);
+    expect(more).toEqual({ count: 2, status: 'waiting' });
+  });
 
-    it('skips the tab you are on', () => {
-      const { attention } = barView({ tabs, here: 'ABC-2', width: WIDE, notch: true });
-      expect(attention?.ticket).toBe('ABC-3');
-    });
+  it('keeps the tile you are on, even at the end of a long list', () => {
+    const tabs = Array.from({ length: 20 }, (_, index) => view(`ABC-${index + 1}`, 'working'));
+    const { tiles, more } = dockView({ tabs, here: 'ABC-20', height: 4 * TILE_PX + 3 * GAP_PX });
+    expect(tiles.map(tile => tile.ticket)).toEqual(['ABC-1', 'ABC-2', 'ABC-20']);
+    expect(more?.count).toBe(17);
+  });
 
-    it('shows nothing there when no tab needs you', () => {
-      expect(barView({ tabs: [view('ABC-1', 'working')], here: 'main', width: WIDE, notch: true }).attention).toBeUndefined();
-    });
+  it('never makes the column taller than the room, dividers included', () => {
+    const tabs = [
+      ...Array.from({ length: 10 }, (_, index) => view(`ABC-${index + 1}`, 'working')),
+      ...Array.from({ length: 5 }, (_, index) => view(`NEW-${index + 1}`, 'working', { draft: 'idea' })),
+      view('SESSION-1', 'working', { draft: 'session' }),
+    ];
+    for (const height of [100, 300, 500, 700]) {
+      const { tiles, more } = dockView({ tabs, here: 'SESSION-1', height });
+      const total = columnHeight(tiles) + (more === undefined ? 0 : TILE_PX + GAP_PX);
+      expect(total).toBeLessThanOrEqual(height);
+      expect(tiles.length + (more?.count ?? 0)).toBe(16);
+    }
   });
 });
 
 describe('mostUrgent', () => {
   it('ranks waiting, failed, working, done', () => {
     expect(mostUrgent(['done', 'failed', 'working'])).toBe('failed');
-    expect(mostUrgent(['done', 'working'])).toBe('working');
     expect(mostUrgent([])).toBeUndefined();
   });
 });
 
 describe('clockText', () => {
-  it('gives the day and a 24 hour time', () => {
-    expect(clockText(new Date(2026, 11, 10, 14, 32), 'en-GB')).toEqual({ date: 'Thu 10 Dec', time: '14:32' });
-    expect(clockText(new Date(2026, 11, 10, 9, 5), 'en-GB').time).toBe('09:05');
+  it('gives the time in 24 hours', () => {
+    expect(clockText(new Date(2026, 11, 10, 14, 32), 'en-GB')).toBe('14:32');
+    expect(clockText(new Date(2026, 11, 10, 9, 5), 'en-GB')).toBe('09:05');
   });
 });

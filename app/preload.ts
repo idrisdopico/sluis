@@ -16,6 +16,7 @@ const bridge: SluisBridge = {
   goMain: () => ipcRenderer.invoke('go-main'),
   hide: () => ipcRenderer.send('hide'),
   showPanel: () => ipcRenderer.send('show-panel'),
+  pointerOverDock: over => ipcRenderer.send('pointer-over-dock', over),
   onBar: listener => {
     ipcRenderer.on('bar', (_event, update: BarUpdate) => listener(update));
   },

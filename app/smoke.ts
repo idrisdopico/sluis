@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { app, type BrowserWindow } from 'electron';
+import type { BrowserWindow } from 'electron';
 
 import { createFileAsks } from '../src/adapters/asks/file';
 import type { TabView } from '../src/domains/status';
@@ -36,6 +36,8 @@ type SmokeApp = {
   showBarTabs: (tabs: TabView[]) => void;
   // The tickets the pages asked to open; the smoke run opens none of them for real.
   opens: () => string[];
+  // Ends the app the way Quit does, so no window it closes opens again.
+  exit: (code: number) => void;
 };
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -100,36 +102,36 @@ async function moveWindowAnswers({ asks, asksDir }: SmokeApp): Promise<Check> {
   return { ...check, shown: `${text} | ${channel.answerOf('1-smoke') ?? 'no answer'}` };
 }
 
-const barTab = (ticket: string, status: TabView['status'], detail: string): TabView => ({
+const barTab = (ticket: string, status: TabView['status'], detail: string, workspace = ticket): TabView => ({
   task: taskFrom({ ticket, progress: 'building', planApproved: true }),
   title: 'Smoke test',
-  workspace: ticket,
+  workspace,
   windows: [],
   current: false,
   status,
   detail,
 });
 
-// The bar draws the tabs it is sent, and its clock runs on a page that never has focus.
+const tileKeys = `[...document.querySelectorAll('#tabs > .item')].map(item => item.dataset.ticket)`;
+
+// The dock draws the tabs it is sent, and its clock runs on a page that never has focus.
 async function barShowsTabs({ bar, showBarTabs }: SmokeApp): Promise<Check> {
-  const check = { name: 'top bar', expected: 'ABC-1 ABC-2 | clock runs' };
+  const check = { name: 'dock', expected: 'ABC-1 ABC-2 | clock runs' };
   const window = bar();
   if (window === undefined) return { ...check, shown: 'no bar window' };
   showBarTabs([barTab('ABC-1', 'working', 'Building'), barTab('ABC-2', 'waiting', 'Approve the plan')]);
   await wait(500);
   const shown = await ask(
     window,
-    `[...document.querySelectorAll('#tabs .pill .key')].map(k => k.textContent).join(' ') + ' | ' +
+    `${tileKeys}.join(' ') + ' | ' +
      (/\\d\\d:\\d\\d/.test(document.getElementById('time').textContent) ? 'clock runs' : 'no clock')`,
   );
   return { ...check, shown };
 }
 
-const pillKeys = `[...document.querySelectorAll('#tabs .pill:not(.more) .key')].map(k => k.textContent)`;
-
-// More tabs than fit, with wide letters: the rest goes into "+N" and nothing is cut off.
+// More tabs than fit on the screen: the rest goes into "+N" and the dock stays on screen.
 async function barOverflows({ bar, showBarTabs }: SmokeApp): Promise<Check> {
-  const check = { name: 'top bar with too many tabs', expected: 'all 30 accounted for | "+N" shown | nothing cut off' };
+  const check = { name: 'dock with too many tabs', expected: 'all 30 accounted for | "+N" shown | nothing cut off' };
   const window = bar();
   if (window === undefined) return { ...check, shown: 'no bar window' };
   showBarTabs(Array.from({ length: 30 }, (_, index) => barTab(`WWWW-${1000 + index}`, 'working', 'Building')));
@@ -137,13 +139,13 @@ async function barOverflows({ bar, showBarTabs }: SmokeApp): Promise<Check> {
   const shown = await ask(
     window,
     `(() => {
-      const tabs = document.getElementById('tabs');
-      const more = tabs.querySelector('.pill.more .key');
+      const more = document.querySelector('#tabs .more');
       const hidden = more === null ? 0 : Number(more.textContent.slice(1));
-      const edge = tabs.getBoundingClientRect().right;
-      const cut = [...tabs.children].some(child => child.getBoundingClientRect().right > edge + 0.5);
+      const box = document.getElementById('dock').getBoundingClientRect();
+      const cut = box.top < 0 || box.bottom > window.innerHeight;
+      const shown = ${tileKeys}.length;
       return [
-        ${pillKeys}.length + hidden === 30 ? 'all 30 accounted for' : ${pillKeys}.length + ' shown, ' + hidden + ' hidden',
+        shown + hidden === 30 ? 'all 30 accounted for' : shown + ' shown, ' + hidden + ' hidden',
         more !== null && hidden > 0 ? '"+N" shown' : 'no "+N"',
         cut ? 'a tab is cut off' : 'nothing cut off',
       ].join(' | ');
@@ -152,33 +154,53 @@ async function barOverflows({ bar, showBarTabs }: SmokeApp): Promise<Check> {
   return { ...check, shown };
 }
 
-// What a waiting tab asks is on screen, on the tab or beside the clock.
+// What a waiting tab asks is on screen beside its tile, without a hover.
 async function barShowsTheNote({ bar, showBarTabs }: SmokeApp): Promise<Check> {
-  const check = { name: 'top bar, what a tab asks', expected: 'Approve the plan' };
+  const check = { name: 'dock, what a tab asks', expected: 'Approve the plan' };
   const window = bar();
   if (window === undefined) return { ...check, shown: 'no bar window' };
   showBarTabs([barTab('ABC-1', 'working', 'Building'), barTab('ABC-2', 'waiting', 'Approve the plan')]);
   await wait(500);
-  return { ...check, shown: await ask(window, `[...document.querySelectorAll('.note')].map(n => n.textContent).join(',') || 'no note'`) };
+  return { ...check, shown: await ask(window, `[...document.querySelectorAll('.fly.show .detail')].map(n => n.textContent).join(',') || 'no callout'`) };
 }
 
-// A click on a tab asks for that ticket, and an open panel goes away first: the bar never
+// A click on a tile asks for that ticket, and an open panel goes away first: the dock never
 // takes the focus, so the panel would keep it and pull you back.
 async function barClickSwitches({ bar, panel, opens }: SmokeApp): Promise<Check> {
-  const check = { name: 'top bar, a click with the panel open', expected: 'asked for ABC-2 | panel hidden' };
+  const check = { name: 'dock, a click with the panel open', expected: 'asked for ABC-2 | panel hidden' };
   const window = bar();
   const shownPanel = panel();
   if (window === undefined || shownPanel === undefined) return { ...check, shown: 'no bar or panel window' };
   shownPanel.show();
   await wait(300);
-  await ask(window, `(() => { [...document.querySelectorAll('#tabs .pill')].find(p => p.textContent.includes('ABC-2')).click(); return ''; })()`);
+  await ask(window, `(() => { document.querySelector('#tabs .tile[data-ticket="ABC-2"]').click(); return ''; })()`);
   await wait(500);
   return { ...check, shown: `asked for ${opens().at(-1) ?? 'nothing'} | panel ${shownPanel.isVisible() ? 'still shown' : 'hidden'}` };
 }
 
-// Something else closes the bar's window (a close command, a tab's close): a new one shows.
+// Two tabs for one ticket are one tile, with a card for each that a click switches to.
+async function barStacksSessions({ bar, showBarTabs, opens }: SmokeApp): Promise<Check> {
+  const check = { name: 'dock, two sessions of one ticket', expected: 'ABC-1 ABC-2 | 2 cards | asked for ABC-2' };
+  const window = bar();
+  if (window === undefined) return { ...check, shown: 'no bar window' };
+  showBarTabs([barTab('ABC-1', 'working', 'Building'), barTab('ABC-2', 'waiting', 'Approve the plan'), barTab('ABC-2', 'working', 'Building', 'ABC-2b')]);
+  await wait(500);
+  const shown = await ask(
+    window,
+    `(() => {
+      const cards = document.querySelectorAll('#tabs .stack .card .tile');
+      cards[1]?.click();
+      return ${tileKeys}.join(' ') + ' | ' + cards.length + ' cards';
+    })()`,
+  );
+  await wait(300);
+  showBarTabs([barTab('ABC-1', 'working', 'Building'), barTab('ABC-2', 'waiting', 'Approve the plan')]);
+  return { ...check, shown: `${shown} | asked for ${opens().at(-1) ?? 'nothing'}` };
+}
+
+// Something else closes the dock's window (a close command, a tab's close): a new one shows.
 async function barComesBack({ bar }: SmokeApp): Promise<Check> {
-  const check = { name: 'top bar after its window was closed', expected: 'a new bar with ABC-1,ABC-2' };
+  const check = { name: 'dock after its window was closed', expected: 'a new dock with ABC-1,ABC-2' };
   const old = bar();
   if (old === undefined) return { ...check, shown: 'no bar window' };
   old.destroy();
@@ -187,7 +209,7 @@ async function barComesBack({ bar }: SmokeApp): Promise<Check> {
     const next = bar();
     if (next !== undefined && next !== old && !next.isDestroyed() && next.isVisible()) {
       await wait(500);
-      return { ...check, shown: `a new bar with ${await ask(next, `${pillKeys}.join(',')`)}` };
+      return { ...check, shown: `a new dock with ${await ask(next, `${tileKeys}.join(',')`)}` };
     }
   }
   return { ...check, shown: 'no new bar within 3 s' };
@@ -201,6 +223,7 @@ export async function smokeApp(target: SmokeApp): Promise<void> {
     await barOverflows(target),
     await barShowsTheNote(target),
     await barClickSwitches(target),
+    await barStacksSessions(target),
     await barComesBack(target),
   ];
   for (const { name, shown, expected } of checks) {
@@ -209,5 +232,5 @@ export async function smokeApp(target: SmokeApp): Promise<void> {
     if (!ok) process.stdout.write(`expected: ${expected}\n`);
   }
   fs.rmSync(target.dir, { recursive: true, force: true });
-  app.exit(checks.every(c => c.shown === c.expected) ? 0 : 1);
+  target.exit(checks.every(c => c.shown === c.expected) ? 0 : 1);
 }

@@ -2,101 +2,127 @@ import type { TabStatus, TabView } from '../src/domains/status';
 
 import { isCurrent } from './current-tab';
 
-export type BarPill = {
+export type DockKind = 'ticket' | 'idea' | 'session';
+
+export type DockSession = {
   ticket: string;
   status: TabStatus;
   current: boolean;
-  // A line before it: the first tab of another kind (tickets, ideas, sessions).
+  title: string;
+  detail: string;
+};
+
+export type DockTile = {
+  kind: DockKind;
+  ticket: string;
+  // What the tile shows: a ticket's number; ideas and sessions show an icon instead.
+  label: string;
+  status: TabStatus;
+  current: boolean;
+  // A line above it: the first tile of another kind (tickets, ideas, sessions).
   groupStart: boolean;
-  title?: string;
-  note?: string;
+  title: string;
+  detail: string;
+  // Shown beside the tile without a hover: a tab you are not on that needs you.
+  callout: boolean;
+  // More than one when several tabs are for the same ticket: they stack.
+  sessions: DockSession[];
 };
 
-export type BarView = {
-  pills: BarPill[];
+export type DockView = {
+  tiles: DockTile[];
   more?: { count: number; status: TabStatus };
-  // On a screen with a notch, what needs you sits right of it, next to the clock.
-  attention?: { ticket: string; status: TabStatus; note: string };
 };
 
-export type BarInput = {
+export type DockInput = {
   tabs: readonly TabView[];
   here: string | undefined;
-  // Room for the tabs, in px, as the page measured it.
-  width: number;
-  notch: boolean;
+  // Room for the tiles, in px, as the page measured it.
+  height: number;
 };
+
+type Tile = Omit<DockTile, 'groupStart'>;
 
 const URGENCY: readonly TabStatus[] = ['waiting', 'failed', 'working', 'done'];
 
-// Estimates for 13 px semibold text, slightly generous, so a pill is never clipped.
-const CHAR_PX = 8;
-const PILL_PX = 37;
-const GAP_PX = 4;
-const DIVIDER_PX = 17;
-const TITLE_MAX_PX = 220;
-const NOTE_MAX_PX = 160;
-const MORE_PX = 56;
+export const TILE_PX = 44;
+export const GAP_PX = 12;
+// A divider is 1 px with a gap below it.
+export const DIVIDER_PX = 1 + GAP_PX;
 
 const needsYou = (status: TabStatus): boolean => status === 'waiting' || status === 'failed';
-
-const text = (value: string, max: number): number => Math.min(value.length * CHAR_PX, max);
-
-export function pillWidth(pill: BarPill): number {
-  const extras = [pill.title !== undefined ? text(pill.title, TITLE_MAX_PX) : 0, pill.note !== undefined ? text(pill.note, NOTE_MAX_PX) : 0];
-  return PILL_PX + pill.ticket.length * CHAR_PX + extras.reduce((sum, px) => sum + (px > 0 ? px + 7 : 0), 0);
-}
-
-function rowWidth(pills: readonly BarPill[]): number {
-  return pills.reduce((sum, pill, index) => sum + pillWidth(pill) + (index > 0 ? GAP_PX : 0) + (pill.groupStart ? DIVIDER_PX : 0), 0);
-}
-
-function withGroups(pills: readonly (Omit<BarPill, 'groupStart'> & { kind: string })[]): BarPill[] {
-  return pills.map(({ kind, ...pill }, index) => ({ ...pill, groupStart: index > 0 && pills[index - 1]?.kind !== kind }));
-}
 
 export function mostUrgent(statuses: readonly TabStatus[]): TabStatus | undefined {
   return URGENCY.find(status => statuses.includes(status));
 }
 
-export function barView({ tabs, here, width, notch }: BarInput): BarView {
-  const all = tabs.map(tab => {
-    const current = isCurrent(tab, here);
-    const note = !notch && !current && needsYou(tab.status) && tab.detail !== '' ? tab.detail : undefined;
-    return {
-      kind: tab.draft ?? 'ticket',
-      ticket: tab.task.ticket,
-      status: tab.status,
-      current,
-      ...(current ? { title: tab.title } : {}),
-      ...(note !== undefined ? { note } : {}),
-    };
-  });
-  const asking = notch ? tabs.find(tab => needsYou(tab.status) && !isCurrent(tab, here) && tab.detail !== '') : undefined;
-  const attention = asking === undefined ? {} : { attention: { ticket: asking.task.ticket, status: asking.status, note: asking.detail } };
+function label(kind: DockKind, ticket: string): string {
+  return kind === 'ticket' ? (/-(\d+)$/.exec(ticket)?.[1] ?? ticket) : '';
+}
 
-  if (rowWidth(withGroups(all)) <= width) return { pills: withGroups(all), ...attention };
+function stackDetail(sessions: readonly DockSession[]): string {
+  const asking = sessions.filter(session => needsYou(session.status)).length;
+  return `${sessions.length} sessions${asking > 0 ? ` · ${asking} need${asking === 1 ? 's' : ''} you` : ''}`;
+}
 
-  // The current tab always shows; the others fill the room in their order, the rest go in "+N".
-  const budget = width - MORE_PX - GAP_PX;
-  const kept = new Set(all.filter(pill => pill.current).map(pill => pill.ticket));
-  for (const pill of all) {
-    if (kept.has(pill.ticket)) continue;
-    const trial = all.filter(candidate => kept.has(candidate.ticket) || candidate === pill);
-    if (rowWidth(withGroups(trial)) <= budget) kept.add(pill.ticket);
-  }
-  const shown = all.filter(pill => kept.has(pill.ticket));
-  const hidden = all.filter(pill => !kept.has(pill.ticket));
-  const status = mostUrgent(hidden.map(pill => pill.status));
+// Sessions arrive in viewTabs order, the one that needs you most first.
+function tileOf(kind: DockKind, first: DockSession, sessions: DockSession[]): Tile {
+  const status = mostUrgent(sessions.map(session => session.status)) ?? first.status;
+  const current = sessions.some(session => session.current);
   return {
-    pills: withGroups(shown),
-    ...(status !== undefined ? { more: { count: hidden.length, status } } : {}),
-    ...attention,
+    kind,
+    ticket: first.ticket,
+    label: label(kind, first.ticket),
+    status,
+    current,
+    title: first.title,
+    detail: sessions.length === 1 ? first.detail : stackDetail(sessions),
+    callout: !current && needsYou(status) && first.detail !== '',
+    sessions,
   };
 }
 
-export function clockText(now: Date, locale?: string): { date: string; time: string } {
-  const date = new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short' }).format(now).replace(',', '');
-  const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
-  return { date, time };
+function tilesOf(tabs: readonly TabView[], here: string | undefined): Tile[] {
+  const groups = new Map<string, { kind: DockKind; sessions: DockSession[] }>();
+  for (const tab of tabs) {
+    const session = { ticket: tab.task.ticket, status: tab.status, current: isCurrent(tab, here), title: tab.title, detail: tab.detail };
+    const group = groups.get(tab.task.ticket);
+    if (group === undefined) groups.set(tab.task.ticket, { kind: tab.draft ?? 'ticket', sessions: [session] });
+    else group.sessions.push(session);
+  }
+  return [...groups.values()].flatMap(({ kind, sessions }) => {
+    const first = sessions[0];
+    return first === undefined ? [] : [tileOf(kind, first, sessions)];
+  });
+}
+
+function withGroups(tiles: readonly Tile[]): DockTile[] {
+  return tiles.map((tile, index) => ({ ...tile, groupStart: index > 0 && tiles[index - 1]?.kind !== tile.kind }));
+}
+
+export function columnHeight(tiles: readonly DockTile[]): number {
+  return tiles.reduce((sum, tile, index) => sum + TILE_PX + (index > 0 ? GAP_PX : 0) + (tile.groupStart ? DIVIDER_PX : 0), 0);
+}
+
+export function dockView({ tabs, here, height }: DockInput): DockView {
+  const all = tilesOf(tabs, here);
+  if (columnHeight(withGroups(all)) <= height) return { tiles: withGroups(all) };
+
+  // The current tile always shows; the others fill the room in their order, the rest go in "+N".
+  const budget = height - TILE_PX - GAP_PX;
+  const kept = new Set(all.filter(tile => tile.current));
+  for (const tile of all) {
+    if (kept.has(tile)) continue;
+    if (columnHeight(withGroups(all.filter(candidate => kept.has(candidate) || candidate === tile))) <= budget) kept.add(tile);
+  }
+  const hidden = all.filter(tile => !kept.has(tile));
+  const status = mostUrgent(hidden.map(tile => tile.status));
+  return {
+    tiles: withGroups(all.filter(tile => kept.has(tile))),
+    ...(status !== undefined ? { more: { count: hidden.length, status } } : {}),
+  };
+}
+
+export function clockText(now: Date, locale?: string): string {
+  return new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
 }

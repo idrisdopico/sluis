@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { BrowserWindow, Menu, Notification, Tray, app, dialog, globalShortcut, ipcMain, nativeImage, screen } from 'electron';
+import type { Rectangle } from 'electron';
 
 import { loadHubConfig } from '../src/cli/config';
 import type { TabView } from '../src/domains/status';
@@ -13,10 +14,7 @@ import { watchAsks } from './ask-window';
 import { parseBattery } from './battery';
 import type { Battery } from './battery';
 import { loadBarShown, saveBarShown } from './bar-setting';
-import { barYield } from './bar-yield';
-import type { Yield } from './bar-yield';
-import { SCREENS_SCRIPT, barPlacement, barWindowOptions, parseScreens } from './bar-window';
-import type { BarPlacement, ScreenArea } from './bar-window';
+import { barWindowOptions, dockBounds } from './bar-window';
 import { tabsToClose } from './close-after-move';
 import type { Moved } from './close-after-move';
 import { live } from './live-window';
@@ -35,7 +33,6 @@ const SHORTCUT_LABEL = '⌃⌘Space';
 const REFRESH_MS = 3000;
 const FOCUS_MS = 500;
 const BATTERY_MS = 60000;
-const POINTER_MS = 100;
 const TICKET = /^[A-Za-z][A-Za-z0-9]+-\d+$/;
 const FALLBACK_PATH = '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin';
 
@@ -211,33 +208,22 @@ async function watchFocus(): Promise<void> {
   }
 }
 
-// The bar: one window at the top of the main screen, never focused. AeroSpace gives it a
+// The bar: a dock down the left edge of the main screen, never focused. AeroSpace gives it a
 // workspace once it is clicked and parks it in a corner on every other one, so it moves along.
 let bar: BrowserWindow | undefined;
 let quitting = false;
 let barLoaded: Promise<void> = Promise.resolve();
-let barPlace: BarPlacement | undefined;
+let barPlace: Rectangle | undefined;
 let barMonitor = '';
 let barHere: string | undefined;
-let screens: ScreenArea[] = [];
 let battery: Battery | undefined;
 const barFile = (): string => path.join(path.dirname(movedFile()), 'bar.json');
-
-function readScreens(): Promise<void> {
-  return new Promise(resolve => {
-    execFile('osascript', ['-l', 'JavaScript', '-e', SCREENS_SCRIPT], { timeout: 3000 }, (error, stdout) => {
-      screens = error === null ? parseScreens(stdout) : [];
-      resolve();
-    });
-  });
-}
 
 function sendBar(): void {
   if (bar === undefined || barPlace === undefined) return;
   const update = {
     tabs: smokeBarTabs ?? lastTabs ?? [],
     here: barHere ?? focused,
-    layout: barPlace.layout,
     ...(battery !== undefined ? { battery } : {}),
   };
   const target = bar;
@@ -248,14 +234,14 @@ function keepBarInPlace(): void {
   const window = live(bar);
   if (window === undefined || barPlace === undefined) return;
   const now = window.getBounds();
-  const want = barPlace.bounds;
+  const want = barPlace;
   if (now.x !== want.x || now.y !== want.y || now.width !== want.width || now.height !== want.height) window.setBounds(want);
 }
 
 function placeBar(): void {
   if (bar === undefined) return;
   const display = screen.getPrimaryDisplay();
-  barPlace = barPlacement(display, screens);
+  barPlace = dockBounds(display);
   barMonitor = display.label;
   keepBarInPlace();
   sendBar();
@@ -272,15 +258,15 @@ async function followBar(): Promise<void> {
 
 async function showBar(): Promise<void> {
   if (bar !== undefined) return;
-  await readScreens();
   const display = screen.getPrimaryDisplay();
-  barPlace = barPlacement(display, screens);
+  barPlace = dockBounds(display);
   barMonitor = display.label;
-  const window = new BrowserWindow(barWindowOptions(barPlace.bounds, path.join(__dirname, 'preload.cjs')));
+  const window = new BrowserWindow(barWindowOptions(barPlace, path.join(__dirname, 'preload.cjs')));
   window.setAlwaysOnTop(true, 'screen-saver');
   window.setVisibleOnAllWorkspaces(true);
+  // The page says when the pointer is over the dock; elsewhere clicks reach the windows below.
+  window.setIgnoreMouseEvents(true, { forward: true });
   bar = window;
-  yielding = { hidden: false };
   // Closed by something else (a close command, cmd+W): it comes back. hideBar clears `bar` first.
   window.on('closed', () => {
     if (bar !== window) return;
@@ -300,22 +286,6 @@ function hideBar(): void {
   bar = undefined;
   barHere = undefined;
   window?.destroy();
-}
-
-let yielding: Yield = { hidden: false };
-
-function yieldBar(): void {
-  const window = live(bar);
-  if (window === undefined || barPlace === undefined) return;
-  const point = screen.getCursorScreenPoint();
-  const { x, y, width, height } = screen.getPrimaryDisplay().bounds;
-  const onScreen = point.x >= x && point.x < x + width && point.y >= y && point.y < y + height;
-  const next = barYield(yielding, onScreen ? point.y - y : undefined, Date.now());
-  if (next.hidden !== yielding.hidden) {
-    if (next.hidden) window.hide();
-    else window.showInactive();
-  }
-  yielding = next;
 }
 
 function readBattery(): void {
@@ -372,7 +342,8 @@ async function refresh(): Promise<void> {
   lastTabs = tabs;
   updateTray();
   sendBar();
-  if (panel?.isVisible() === true) panel.webContents.send('tabs', tabs);
+  const shown = live(panel);
+  if (shown?.isVisible() === true) shown.webContents.send('tabs', tabs);
 }
 
 // AeroSpace's own menu bar item is hidden on this machine; this is the one thing it was used for.
@@ -399,7 +370,7 @@ function trayMenu(shortcutOk: boolean): Menu {
     { label: `Open Panel  ${shortcutOk ? SHORTCUT_LABEL : '(shortcut taken by another app)'}`, click: () => void showPanel() },
     { type: 'separator' },
     {
-      label: 'Show Top Bar',
+      label: 'Show Sluis Dock',
       type: 'checkbox',
       checked: bar !== undefined || loadBarShown(barFile()),
       click: item => {
@@ -476,6 +447,10 @@ ipcMain.handle('close', async (_event, value: unknown): Promise<CliResult> => {
 });
 ipcMain.on('hide', () => panel?.hide());
 ipcMain.on('show-panel', () => void showPanel());
+ipcMain.on('pointer-over-dock', (event, over: unknown) => {
+  const window = live(bar);
+  if (window !== undefined && event.sender === window.webContents) window.setIgnoreMouseEvents(over !== true, { forward: true });
+});
 ipcMain.handle('focus-window', async (_event, value: unknown): Promise<CliResult> => {
   if (typeof value !== 'string' || !/^\d+$/.test(value)) return { ok: false, message: 'Not a window id.' };
   const result = await runCli(['window', value]);
@@ -524,12 +499,10 @@ if (!smoke && !app.requestSingleInstanceLock()) {
     setInterval(() => void watchFocus(), FOCUS_MS);
     if (loadBarShown(barFile())) void showBar();
     readBattery();
-    setInterval(yieldBar, POINTER_MS);
     setInterval(readBattery, BATTERY_MS);
-    const replaceBar = (): void => void readScreens().then(placeBar);
-    screen.on('display-added', replaceBar);
-    screen.on('display-removed', replaceBar);
-    screen.on('display-metrics-changed', replaceBar);
+    screen.on('display-added', placeBar);
+    screen.on('display-removed', placeBar);
+    screen.on('display-metrics-changed', placeBar);
     void refresh();
     void showPanel();
     if (smoke) {
@@ -542,6 +515,10 @@ if (!smoke && !app.requestSingleInstanceLock()) {
         asksDir,
         bar: () => bar,
         opens: () => smokeOpens,
+        exit: code => {
+          quitting = true;
+          app.exit(code);
+        },
         showBarTabs: tabs => {
           smokeBarTabs = tabs;
           sendBar();

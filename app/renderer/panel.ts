@@ -18,6 +18,7 @@ const sluis = bridge();
 type Row =
   | { kind: 'tab'; tab: TabView; position: number }
   | { kind: 'new'; ticket: string }
+  | { kind: 'idea'; text: string }
   | { kind: 'main' }
   | { kind: 'window'; window: TabWindow; ticket: string };
 
@@ -67,7 +68,9 @@ function rows(): Row[] {
   const key = text.toUpperCase();
   const known = tabs.some(tab => tab.task.ticket === key);
   const main: Row[] = needle === '' || MAIN_WORKSPACE.includes(needle) ? [{ kind: 'main' }] : [];
-  return [...(TICKET.test(key) && !known ? [{ kind: 'new' as const, ticket: key }] : []), ...main, ...withWindows];
+  // Text that is no ticket key can be an idea for a new one; last, so a search still wins ⏎.
+  const idea: Row[] = text.length >= 3 && !TICKET.test(key) ? [{ kind: 'idea', text }] : [];
+  return [...(TICKET.test(key) && !known ? [{ kind: 'new' as const, ticket: key }] : []), ...main, ...withWindows, ...idea];
 }
 
 function element<K extends keyof HTMLElementTagNameMap>(
@@ -142,6 +145,10 @@ function rowNode(row: Row, isSelected: boolean): HTMLLIElement {
     line.append(element('span', 'key', 'Main'), element('span', 'title', 'Your own workspace'));
     main.append(line, element('div', 'detail', 'Everything outside a ticket'));
     side.append(element('span', 'hint', '⌥0'));
+  } else if (row.kind === 'idea') {
+    item.dataset.status = 'new';
+    line.append(element('span', 'key', 'New ticket'), element('span', 'title', row.text));
+    main.append(line, element('div', 'detail', 'Plans it in a new tab; the ticket is made from the plan'));
   } else if (row.kind === 'new') {
     item.dataset.status = 'new';
     line.append(element('span', 'key', row.ticket), element('span', 'title', 'Open new tab'));
@@ -216,7 +223,7 @@ async function focusWindow(id: string): Promise<void> {
 function showWindows(show: boolean): boolean {
   const all = rows();
   const row = all[selected];
-  if (row === undefined || row.kind === 'new' || row.kind === 'main') return false;
+  if (row === undefined || row.kind === 'new' || row.kind === 'idea' || row.kind === 'main') return false;
   const ticket = row.kind === 'tab' ? row.tab.task.ticket : row.ticket;
   if (!show && expanded === undefined) return false;
   if (show && (row.kind === 'window' || expanded === ticket)) return false;
@@ -237,6 +244,18 @@ async function openSelected(): Promise<void> {
   if (row.kind === 'main') {
     const result = await sluis.goMain();
     if (!result.ok) say(result.message, true);
+    return;
+  }
+  if (row.kind === 'idea') {
+    setOpening(true);
+    say('Starting a plan for your idea…');
+    try {
+      const result = await sluis.idea(row.text);
+      say(result.ok ? '' : result.message, !result.ok);
+    } finally {
+      setOpening(false);
+      query.focus();
+    }
     return;
   }
   const ticket = row.kind === 'new' ? row.ticket : row.tab.task.ticket;

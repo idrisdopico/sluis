@@ -93,8 +93,14 @@ function contextTicket(hub: Hub, file: string): string | undefined {
   return name.slice(0, -'.md'.length);
 }
 
+// A draft tab keeps its first id in the context file after it gets a ticket.
+function tabTicket(hub: Hub, contextId: string): string {
+  return hub.tabs.list().find(tab => tab.contextId === contextId)?.ticket ?? contextId;
+}
+
 export function sessionContext(hub: Hub, file: string): string | undefined {
-  const ticket = contextTicket(hub, file);
+  const id = contextTicket(hub, file);
+  const ticket = id === undefined ? undefined : tabTicket(hub, id);
   if (ticket === undefined) return undefined;
   const resolved = path.resolve(file);
   const task = taskFrom(hub.flow.describeTask(ticket));
@@ -136,8 +142,9 @@ export function recordSessionEvent(
   event: SessionEvent,
   { message, subagent = false }: SessionEventDetails = {},
 ): void {
-  const ticket = contextTicket(hub, contextFile);
-  if (ticket === undefined) return;
+  const id = contextTicket(hub, contextFile);
+  if (id === undefined) return;
+  const ticket = tabTicket(hub, id);
   if (event === 'working' && subagent && readSession(hub, ticket)?.message === undefined) return;
   const session: AgentSession = {
     waiting: event !== 'working',
@@ -248,7 +255,12 @@ export function alignApps(hub: Hub, workspace: string): void {
 function gatherTerminals(hub: Hub, tab: StoredTab): number {
   const strays = hub.windows
     .windows()
-    .filter(w => w.app === hub.terminal.appName && w.title.startsWith(`${tab.ticket} `) && w.workspace !== tab.workspace);
+    .filter(
+      w =>
+        w.app === hub.terminal.appName &&
+        [tab.ticket, tab.contextId].some(id => id !== undefined && w.title.startsWith(`${id} `)) &&
+        w.workspace !== tab.workspace,
+    );
   for (const window of strays) hub.windows.moveWindow(window.id, tab.workspace);
   return strays.length;
 }
@@ -284,9 +296,9 @@ export function openTab(
   }
 }
 
-function openNewTab(hub: Hub, ticket: string, report: (step: OpenStep) => void): string {
+function openNewTab(hub: Hub, ticket: string, report: (step: OpenStep) => void, idea?: string): string {
   const labels: Record<OpenStepId, string> = {
-      ticket: `Looking up ${ticket} in the tracker`,
+      ticket: idea === undefined ? `Looking up ${ticket} in the tracker` : 'Starting from your idea',
       workspace: `Creating workspace ${ticket}`,
       context: 'Writing the tab context',
       agent: `Starting ${agentName(hub)} in a terminal`,
@@ -295,9 +307,7 @@ function openNewTab(hub: Hub, ticket: string, report: (step: OpenStep) => void):
     };
   for (const id of OPEN_STEPS) report({ id, label: labels[id], state: id === 'ticket' ? 'active' : 'pending' });
 
-  const task = taskFrom(hub.flow.describeTask(ticket));
-  const info = { ...hub.flow.fetchTicket(ticket), dir: hub.flow.workDir(ticket) };
-  const plan = planOpen({ task, dir: info.dir, ticketUrl: info.url, closed: info.closed });
+  const { info, plan } = idea === undefined ? fromTracker(hub, ticket) : fromIdea(hub, ticket, idea);
   report({ id: 'ticket', label: `${ticket}: ${info.title}`, state: 'done' });
 
   report({ id: 'workspace', label: `Creating workspace ${plan.workspace}`, state: 'active' });
@@ -306,7 +316,7 @@ function openNewTab(hub: Hub, ticket: string, report: (step: OpenStep) => void):
   report({ id: 'workspace', label: `Workspace ${plan.workspace}`, state: 'done' });
 
   try {
-    return startTab(hub, { ticket, title: info.title, url: info.url, plan }, report);
+    return startTab(hub, { ticket, title: info.title, url: info.url, plan, ...(idea !== undefined ? { idea } : {}) }, report);
   } catch (error) {
     // Leave no windows behind without a tab: a retry would start a second agent next to them.
     // Windows that were on the workspace before this open are not ours to close.
@@ -318,6 +328,19 @@ function openNewTab(hub: Hub, ticket: string, report: (step: OpenStep) => void):
     }
     throw error;
   }
+}
+
+type Opening = { info: { title: string; url: string }; plan: OpenPlan };
+
+function fromTracker(hub: Hub, ticket: string): Opening {
+  const task = taskFrom(hub.flow.describeTask(ticket));
+  const info = { ...hub.flow.fetchTicket(ticket), dir: hub.flow.workDir(ticket) };
+  return { info, plan: planOpen({ task, dir: info.dir, ticketUrl: info.url, closed: info.closed }) };
+}
+
+// An idea has no ticket to look up: it is planned first, and /flow:ticket creates the ticket.
+function fromIdea(hub: Hub, ticket: string, idea: string): Opening {
+  return { info: { title: idea, url: '' }, plan: { workspace: ticket, dir: hub.flow.workDir(ticket), agentStage: 'plan' } };
 }
 
 const SETTLE_TRIES = 10;
@@ -343,9 +366,10 @@ type NewTab = {
   title: string;
   url: string;
   plan: OpenPlan;
+  idea?: string;
 };
 
-function startTab(hub: Hub, { ticket, title, url, plan }: NewTab, report: (step: OpenStep) => void): string {
+function startTab(hub: Hub, { ticket, title, url, plan, idea }: NewTab, report: (step: OpenStep) => void): string {
 
   const tab: StoredTab = {
     ticket,
@@ -354,6 +378,7 @@ function startTab(hub: Hub, { ticket, title, url, plan }: NewTab, report: (step:
     workspace: plan.workspace,
     dir: plan.dir,
     openedAt: new Date().toISOString(),
+    ...(idea !== undefined ? { idea } : {}),
   };
   report({ id: 'context', label: 'Writing the tab context', state: 'active' });
   const contextFile = writeContext(hub, tab);
@@ -362,7 +387,7 @@ function startTab(hub: Hub, { ticket, title, url, plan }: NewTab, report: (step:
   const prompt = plan.askToReopen
     ? reopenPrompt(hub, ticket)
     : plan.agentStage !== undefined
-      ? hub.flow.startCommand(plan.agentStage, ticket)
+      ? hub.flow.startCommand(plan.agentStage, idea ?? ticket)
       : undefined;
   const agentLabel = plan.askToReopen
     ? `${agentName(hub)} asks whether to reopen ${ticket}`
@@ -415,6 +440,85 @@ export function progressFile(hub: Hub, ticket: string): string {
 // folder and shows the loading screen for each new run.
 export function openTabWithProgress(hub: Hub, ticket: string): string {
   if (!isTicketKey(ticket)) return openTab(hub, ticket);
+  return withProgress(hub, ticket, (report, start) => openTab(hub, ticket, report, start));
+}
+
+export const DRAFT_PREFIX = 'NEW';
+
+function nextDraftId(hub: Hub): string {
+  const draft = new RegExp(`^${DRAFT_PREFIX}-(\\d+)$`);
+  const used = hub.tabs
+    .list()
+    .flatMap(tab => [tab.ticket, tab.contextId ?? ''])
+    .map(id => Number(draft.exec(id)?.[1] ?? 0));
+  return `${DRAFT_PREFIX}-${Math.max(0, ...used) + 1}`;
+}
+
+// A tab for an idea that has no ticket yet: it starts planning under a draft id.
+export function openIdea(
+  hub: Hub,
+  idea: string,
+  report: (step: OpenStep) => void = () => undefined,
+  onStart: () => void = () => undefined,
+  ticket = nextDraftId(hub),
+): string {
+  const text = oneLine(idea);
+  if (text === '') throw new Error('Type the idea first.');
+  const unlock = lockOpen(hub, ticket);
+  try {
+    onStart();
+    return openNewTab(hub, ticket, report, text);
+  } finally {
+    unlock();
+  }
+}
+
+export function openIdeaWithProgress(hub: Hub, idea: string): string {
+  const ticket = nextDraftId(hub);
+  return withProgress(hub, ticket, (report, start) => openIdea(hub, idea, report, start, ticket));
+}
+
+// Once /flow:ticket creates the ticket, the draft tab becomes that ticket's tab.
+export function adoptTicket(hub: Hub, contextFile: string, created: { ticket: string; url: string }): string | undefined {
+  const id = contextTicket(hub, contextFile);
+  const all = hub.tabs.list();
+  const draft = all.find(tab => tab.ticket === id && tab.idea !== undefined);
+  if (draft === undefined || !isTicketKey(created.ticket) || all.some(tab => tab.ticket === created.ticket)) return undefined;
+
+  const wasHere = hub.windows.focusedWorkspace() === draft.workspace;
+  for (const window of hub.windows.windows().filter(w => w.workspace === draft.workspace)) {
+    hub.windows.moveWindow(window.id, created.ticket);
+  }
+  let title = draft.title;
+  try {
+    title = hub.flow.fetchTicket(created.ticket).title;
+  } catch {
+    // The idea stays the title until the tracker answers.
+  }
+  hub.tabs.remove(draft.ticket);
+  hub.tabs.save({
+    ticket: created.ticket,
+    title,
+    url: created.url,
+    workspace: created.ticket,
+    dir: draft.dir,
+    openedAt: draft.openedAt,
+    contextId: draft.ticket,
+  });
+  const session = sessionFile(hub, draft.ticket);
+  if (fs.existsSync(session)) fs.renameSync(session, sessionFile(hub, created.ticket));
+  if (wasHere) hub.windows.focusWorkspace(created.ticket);
+  if (created.url !== '') {
+    openOnWorkspace(hub, hub.config.browserApp, created.ticket, () => hub.browser.openWindow(created.url));
+  }
+  return `${draft.ticket} is now ${created.ticket}.`;
+}
+
+function withProgress(
+  hub: Hub,
+  ticket: string,
+  open: (report: (step: OpenStep) => void, start: () => void) => string,
+): string {
   const file = progressFile(hub, ticket);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const write = (event: object): void => fs.appendFileSync(file, `${JSON.stringify(event)}\n`);
@@ -427,7 +531,7 @@ export function openTabWithProgress(hub: Hub, ticket: string): string {
     started = true;
   };
   try {
-    const message = openTab(hub, ticket, step => write({ type: 'step', ...step }), start);
+    const message = open(step => write({ type: 'step', ...step }), start);
     if (started) write({ type: 'done' });
     return message;
   } catch (error) {

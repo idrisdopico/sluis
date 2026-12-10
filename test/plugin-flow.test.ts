@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createPluginFlow, pickWorktree, ticketFetchError } from '../src/adapters/flow/plugin';
+import { createPluginFlow, createdTicket, pickWorktree, ticketFetchError } from '../src/adapters/flow/plugin';
 
 describe('createPluginFlow', () => {
   const flow = createPluginFlow({
@@ -79,5 +79,19 @@ describe('pickWorktree', () => {
   it('finds nothing for a ticket without a branch', () => {
     expect(pickWorktree(listing, 'ABC-123')).toBeUndefined();
     expect(pickWorktree(listing, 'BC-1')).toBeUndefined();
+  });
+});
+
+describe('createdTicket', () => {
+  it('reads the key and link that jira.py create prints', () => {
+    expect(
+      createdTicket('python3 "$J" create --file /tmp/ticket.json', '{\n  "key": "ABC-7",\n  "url": "https://tracker/browse/ABC-7"\n}\n'),
+    ).toEqual({ ticket: 'ABC-7', url: 'https://tracker/browse/ABC-7' });
+  });
+
+  it('ignores other tracker commands and output without a key', () => {
+    expect(createdTicket('python3 "$J" get ABC-7', '{"key": "ABC-7"}')).toBeUndefined();
+    expect(createdTicket('echo create', '{"key": "ABC-7"}')).toBeUndefined();
+    expect(createdTicket('python3 scripts/jira.py create --file x.json', 'Error: 400')).toBeUndefined();
   });
 });

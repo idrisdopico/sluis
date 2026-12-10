@@ -9,21 +9,25 @@ import type { FlowStage } from '../ports/flow';
 import { alfredItems, stageBar } from './alfred';
 import { loadHubConfig } from './config';
 import {
+  adoptTicket,
   closeChecks,
   closeTab,
   createHub,
   goToTab,
   isSessionEvent,
   listTabs,
+  openIdeaWithProgress,
   openTabWithProgress,
   recordSessionEvent,
   sessionContext,
   sessionMarker,
 } from './hub';
+import type { Hub } from './hub';
 import { approvalStore, createFlow } from './setup';
 
 const USAGE = [
   'usage: sluis open <ticket>               open or switch to the ticket\'s tab',
+  '       sluis idea <text>                 plan a new ticket from an idea, in a draft tab',
   '       sluis go <0-9>                    switch to the tab at that place in the list; 0 is main',
   '       sluis tabs [--json | --alfred [query]]',
   '       sluis window <window-id>          focus that window, on whichever workspace it is',
@@ -101,6 +105,13 @@ function printSessionContext(): number {
   return 0;
 }
 
+function createdByTool(hub: Hub, input: unknown, response: unknown): { ticket: string; url: string } | undefined {
+  const command = typeof input === 'object' && input !== null ? Reflect.get(input, 'command') : undefined;
+  const stdout = typeof response === 'object' && response !== null ? Reflect.get(response, 'stdout') : response;
+  if (typeof command !== 'string' || typeof stdout !== 'string') return undefined;
+  return hub.flow.createdTicket(command, stdout);
+}
+
 // A hook must never break the agent's turn, so this stays silent and always succeeds.
 function sessionEvent(event: string | undefined): number {
   const file = process.env.SLUIS_CONTEXT;
@@ -109,10 +120,13 @@ function sessionEvent(event: string | undefined): number {
     const input: unknown = JSON.parse(fs.readFileSync(0, 'utf8') || '{}');
     const field = (name: string): unknown => (typeof input === 'object' && input !== null ? Reflect.get(input, name) : undefined);
     const message = field('message');
-    recordSessionEvent(createHub(loadHubConfig()), file, event, {
+    const hub = createHub(loadHubConfig());
+    recordSessionEvent(hub, file, event, {
       ...(typeof message === 'string' ? { message } : {}),
       subagent: typeof field('agent_id') === 'string',
     });
+    const created = event === 'working' ? createdByTool(hub, field('tool_input'), field('tool_response')) : undefined;
+    if (created !== undefined) adoptTicket(hub, file, created);
   } catch {
     // An unreadable event leaves the last known state.
   }
@@ -142,6 +156,10 @@ function run(args: string[]): number {
   if (command === 'tabs') return tabs(first, second);
   if (command === 'open' && first) {
     console.log(openTabWithProgress(createHub(loadHubConfig()), first.toUpperCase()));
+    return 0;
+  }
+  if (command === 'idea') {
+    console.log(openIdeaWithProgress(createHub(loadHubConfig()), args.slice(1).join(' ')));
     return 0;
   }
   if (command === 'session-context') return printSessionContext();

@@ -49,6 +49,26 @@ function required(value: string | undefined, name: string): string {
   return value;
 }
 
+const CREATED_KEY = /^[A-Z][A-Z0-9]+-\d+$/;
+
+export function createdTicket(command: string, output: string): { ticket: string; url: string } | undefined {
+  const words = command.split(/\s+/).map(word => word.replace(/^["']|["']$/g, ''));
+  if (!words.some(isTrackerScript) || !words.includes('create')) return undefined;
+  // jira.py prints its reply as indented JSON; a line of its own is read too.
+  for (const part of [output, ...output.split('\n')]) {
+    let reply: unknown;
+    try {
+      reply = JSON.parse(part.trim());
+    } catch {
+      continue;
+    }
+    if (typeof reply !== 'object' || reply === null) continue;
+    const { key, url } = reply as Record<string, unknown>;
+    if (typeof key === 'string' && CREATED_KEY.test(key)) return { ticket: key, url: typeof url === 'string' ? url : '' };
+  }
+  return undefined;
+}
+
 export function pickWorktree(listing: string, ticket: string): string | undefined {
   const key = new RegExp(`(^|[^a-z0-9])${ticket.toLowerCase()}($|[^0-9])`);
   let dir: string | undefined;
@@ -134,6 +154,7 @@ export function createPluginFlow({
         closed: issue.statusCategory === 'done',
       };
     },
+    createdTicket,
     workDir: ticket => {
       const checkout = required(mainCheckout, 'flow.mainCheckout');
       return worktreeFor(checkout, ticket) ?? checkout;

@@ -38,4 +38,6 @@ export type FlowProvider = {
   recentTickets: (limit: number) => string[];
   fetchTicket: (ticket: string) => FlowTicket;
   workDir: (ticket: string) => string;
+  // The ticket a tracker command just created, read from what it printed.
+  createdTicket: (command: string, output: string) => { ticket: string; url: string } | undefined;
 };

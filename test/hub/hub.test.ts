@@ -7,11 +7,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createFileTabStore } from '../../src/adapters/tabs/file';
 import { shellLine } from '../../src/adapters/terminal/iterm';
 import {
+  adoptTicket,
   alignApps,
   closeChecks,
   closeTab,
   goToTab,
   listTabs,
+  openIdea,
   openTab,
   openTabWithProgress,
   progressFile,
@@ -84,6 +86,7 @@ function fakeHub(
         return { ticket, title: 'Promo row', url: `https://tracker/browse/${ticket}`, closed };
       },
       workDir: () => '/repo/worktrees/abc-1',
+      createdTicket: () => undefined,
     },
     windows: {
       focusWorkspace: name => calls.focused.push(name),
@@ -509,6 +512,63 @@ describe('recordSessionEvent', () => {
     expect(status(hub)).toEqual(['working', 'Building']);
   });
 });
+
+describe('opening a tab from an idea', () => {
+  const draftContext = (id: string) => path.join(stateDir, 'context', `${id}.md`);
+
+  it('plans the idea under a draft id, with no ticket to look up or show', () => {
+    const { hub, calls } = fakeHub('new', false);
+
+    expect(openIdea(hub, 'Skip button on preroll ads')).toBe(
+      "Opened NEW-1 on workspace NEW-1, started: /start-plan Skip button on preroll ads",
+    );
+    expect(calls.fetched).toBe(0);
+    expect(calls.browsers).toEqual([]);
+    expect(calls.focused[0]).toBe('NEW-1');
+    expect(calls.terminals[0]?.command).toBe("agent --model opus '/start-plan Skip button on preroll ads'");
+    expect(listTabs(hub).map(tab => [tab.task.ticket, tab.title])).toEqual([['NEW-1', 'Skip button on preroll ads']]);
+  });
+
+  it('gives every draft its own id, also next to one that already got its ticket', () => {
+    const { hub } = fakeHub('new', false);
+    openIdea(hub, 'First');
+    adoptTicket(hub, draftContext('NEW-1'), { ticket: 'ABC-7', url: '' });
+
+    expect(openIdea(hub, 'Second')).toContain('NEW-2');
+  });
+
+  it('turns the draft into the created ticket: its windows, its name and its later events', () => {
+    const { hub, calls } = fakeHub('new', false, false, { focusedWorkspace: 'NEW-1' });
+    openIdea(hub, 'Skip button on preroll ads');
+    recordSessionEvent(hub, draftContext('NEW-1'), 'stopped');
+
+    expect(adoptTicket(hub, draftContext('NEW-1'), { ticket: 'ABC-7', url: 'https://tracker/browse/ABC-7' })).toBe('NEW-1 is now ABC-7.');
+    expect(calls.moved).toEqual(['t-1>ABC-7']);
+    expect(calls.focused.at(-1)).toBe('ABC-7');
+    expect(calls.browsers).toEqual(['https://tracker/browse/ABC-7']);
+    expect(listTabs(hub).map(tab => [tab.task.ticket, tab.title, tab.status])).toEqual([['ABC-7', 'Promo row', 'waiting']]);
+
+    recordSessionEvent(hub, draftContext('NEW-1'), 'working');
+    expect(listTabs(hub)[0]?.status).toBe('working');
+  });
+
+  it('adopts only a draft, and never a key that already has a tab', () => {
+    const { hub } = fakeHub('new', false);
+    openTab(hub, 'ABC-1');
+    openIdea(hub, 'Idea');
+
+    expect(adoptTicket(hub, contextOf('ABC-1'), { ticket: 'ABC-9', url: '' })).toBeUndefined();
+    expect(adoptTicket(hub, draftContext('NEW-1'), { ticket: 'ABC-1', url: '' })).toBeUndefined();
+    expect(adoptTicket(hub, draftContext('NEW-1'), { ticket: 'ABC-8', url: '' })).toBe('NEW-1 is now ABC-8.');
+    expect(adoptTicket(hub, draftContext('NEW-1'), { ticket: 'ABC-9', url: '' })).toBeUndefined();
+  });
+
+  it('refuses an empty idea', () => {
+    expect(() => openIdea(fakeHub('new', false).hub, '   ')).toThrow('Type the idea first.');
+  });
+});
+
+const contextOf = (ticket: string) => path.join(stateDir, 'context', `${ticket}.md`);
 
 describe('shellLine', () => {
   it('quotes the folder and every value so none of them can run as a command', () => {

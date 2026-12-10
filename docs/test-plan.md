@@ -381,23 +381,104 @@ Must hold:
 - **Tabs:** it shows the tabs in the panel's order, with a line between tickets, ideas and sessions. The current tab carries its title. A waiting or failed tab carries its detail, which sits beside the clock on a notch screen. Tabs that do not fit go into "+N" with the most urgent state among them. The current tab never goes there.
 - **Clicks:** a tab switches to it through `open`, as the panel does. The Sluis icon, + and "+N" open the panel.
 - **System items:** battery, date and time. A Mac without a battery shows none.
+- **Not a tab window:** the bar is the app's own window. The hub never counts it, lists it or closes it as one of a tab's windows.
 
-Covered:
+Covered by tests:
 - `test/hub/bar-model.test.ts`: the order, the current tab, the notes, groups, overflow, the notch split, the clock text.
 - `test/hub/bar-window.test.ts`: placement from the screen sizes, and window options.
 - `test/hub/visible-workspaces.test.ts`: the workspace on the bar's screen, not the focused one.
-- `test/hub/battery.test.ts`, `test/hub/bar-setting.test.ts`.
+- `test/hub/battery.test.ts`, `test/hub/bar-setting.test.ts`, `test/hub/live-window.test.ts`.
+- `test/hub/aerospace-calls.test.ts`: one AeroSpace command at a time, and no waiting call in `app/`.
 - The smoke run: the page draws the tabs it is sent, and its clock runs.
 
-Not covered:
-- The follow on a workspace switch. AeroSpace adopts the window after its first click and parks it in a corner on every other workspace. The app moves it along within half a second, or at once after a switch from the bar. The width estimate for "+N" is a guess per character, so a pill with wide letters can be cut off at the edge.
-- An external screen. Only the main screen gets a bar, and a window there can sit under it.
+The checks below are for the installed app. Status is one of: **pass** (with the date it was run), **suspected** (read in the code, not run), **known limit**, or **not run**. Run them with two tabs open, `ABC-1` and `ABC-2`, starting on main.
 
-Manual:
-1. Click a tab in the bar. Expected: you are on its workspace, the bar is still there, and that tab carries its title.
-2. Press ⌥0. Expected: the bar is still there within half a second, with no tab marked.
-3. Click the Sluis icon. Expected: the panel opens.
-4. Untick Show Top Bar in the tray menu, then quit and start the app. Expected: no bar until you tick it again.
+#### Start and placement
+
+| Id | Do | Expected | Status |
+| -- | -- | -------- | ------ |
+| B1 | Start the app | The bar shows within 2 s with every open tab, the battery, date and time | pass 2026-12-10 |
+| B2 | On a notch screen, look at the strip | Two capsules, none under the notch, nothing cut off at the edges | pass 2026-12-10 |
+| B3 | Plug in an external screen, then unplug it | The bar moves to the main screen and back, in the right shape for each | not run |
+| B4 | Untick Show Top Bar, quit, start | No bar until it is ticked again | not run |
+| B5 | Start the app while AeroSpace is not running | The bar shows, no tab is marked, no error dialog | not run |
+
+#### Following the workspace
+
+| Id | Do | Expected | Status |
+| -- | -- | -------- | ------ |
+| B6 | Click `ABC-1` in the bar | You are on `ABC-1`; the bar is there at once, with that tab's title | pass 2026-12-10 |
+| B7 | Press ⌥0, then ⌥1 | The bar is on the new workspace without a visible gap | known limit: gone for up to 0.5 s |
+| B8 | Switch ten times in a row, as fast as the keys go | Each switch takes under 0.2 s; the bar ends in place; no error dialog | not run |
+| B9 | Time a switch with the bar managed by AeroSpace, then with Sluis quit | Within 0.05 s of each other | pass 2026-12-10 (0.08 s against 0.09 s) |
+| B10 | Put an app in native full screen | Decide what must hold; today unknown | not run |
+| B11 | Run `aerospace reload-config`, then switch | The bar still follows | not run |
+
+#### The bar among a tab's windows
+
+AeroSpace lists the bar as a window on the workspace you are on. The hub reads that list for a tab's windows, for the count that decides whether a tab still exists, and for closing a tab. Nothing in `src/cli/hub.ts` or the AeroSpace adapter leaves the app's own windows out.
+
+| Id | Do | Expected | Status |
+| -- | -- | -------- | ------ |
+| B12 | On `ABC-1`, close the tab from the panel (⌘⌫) | The tab's windows close; the bar stays | suspected: `closeWorkspace` closes every window there |
+| B13 | On `ABC-1`, open the panel | The tab's app chips show no "Sluis" | suspected |
+| B14 | Close every window of `ABC-1` by hand while on it, then open it again | A fresh tab opens: the old one was dropped | suspected: the bar counts as a window |
+| B15 | Close a tab and read the message | The window count leaves the bar out | suspected |
+| B16 | Open a new tab from the panel | The terminal and the page land on the new workspace; the bar follows | not run |
+
+#### What the bar shows
+
+| Id | Do | Expected | Status |
+| -- | -- | -------- | ------ |
+| B17 | Let an agent stop | Its tab turns amber and shows the detail within 3 s | pass 2026-12-10 |
+| B18 | Answer the agent | The tab turns blue within 3 s; the note is gone | not run |
+| B19 | Have a ticket, an idea and a session open | A line before the first idea and before the first session | tests only |
+| B20 | Open more tabs than fit | "+N" with the most urgent state; the current tab still shows; nothing is cut off | tests only |
+| B21 | Be on a tab with a long title | The title ends in an ellipsis and pushes no tab out of view | not run |
+| B22 | Be on main | No tab is marked | pass 2026-12-10 |
+
+#### Clicks
+
+| Id | Do | Expected | Status |
+| -- | -- | -------- | ------ |
+| B23 | Click a tab you are not on | A switch; no new terminal; the window you worked in keeps no stray focus ring | pass 2026-12-10 (switch only) |
+| B24 | Click the tab you are on | Nothing happens | not run |
+| B25 | Click the note right of the notch | A switch to that tab | not run |
+| B26 | Click the Sluis icon, +, and "+N" | The panel opens each time | pass 2026-12-10 (icon only) |
+| B27 | Click a tab while the panel is open | The panel closes and you switch | not run |
+| B28 | Click a tab while another tab is opening (overlay on screen) | Decide what must hold; today unknown | not run |
+
+#### Clock and battery
+
+| Id | Do | Expected | Status |
+| -- | -- | -------- | ------ |
+| B29 | Watch a minute pass | The time changes within 10 s of the minute | not run |
+| B30 | Unplug the charger | The bolt goes within 60 s | not run |
+| B31 | Close the lid for a minute, open it | The time is right at once; the bar is in place | not run |
+
+#### With the rest of macOS
+
+| Id | Do | Expected | Status |
+| -- | -- | -------- | ------ |
+| B32 | Move the pointer to the top edge | The system menu bar shows over the bar and can be used, the Sluis tray menu included | suspected: the bar's window level is above the menu bar |
+| B33 | Get a notification banner | The banner is readable and not under the bar | not run |
+| B34 | Open Mission Control | The bar does not show as a window to pick | not run |
+
+#### Lifetime
+
+| Id | Do | Expected | Status |
+| -- | -- | -------- | ------ |
+| B35 | Quit the app | It is gone within 2 s, without an error dialog | pass 2026-12-10 |
+| B36 | Run `pnpm app:install` while the app runs | A new process; the old one is gone | pass 2026-12-10 |
+| B37 | Leave the app running for a working day | No error dialog; AeroSpace's idle CPU is what it is with Sluis quit | not run; 10 to 16 % seen with Sluis, no baseline yet |
+
+#### Tests to add, most valuable first
+
+1. **The hub leaves the app's own windows out** (B12 to B15). In `test/hub/hub.test.ts`, put a window of the app on the tab's workspace: closing the tab leaves it open, the tab's window list and count leave it out, and a tab with only that window is dropped. The fake needs the window first (contributing rule 2).
+2. **A live check as a script** (B8, B9, B35). It switches ten times, times each switch, and fails above 0.2 s or when the bar is off screen at the end. It takes the screen for about 20 s, so it is not part of `pnpm check`.
+3. **More in the smoke run** (B20, B23, B25). Send ten tabs and read the "+N" chip; send the notch layout and read the note; click a tab and read which ticket the page asked to open.
+4. **The window level** (B32). A test on the level the bar is given, once the manual check has decided which level lets the system menu bar through.
+5. **Wide letters in the width estimate** (B20). A model test with a ticket key of wide letters, compared with a measured width.
 
 ## Where the test fake differs from the real systems
 

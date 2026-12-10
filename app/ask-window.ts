@@ -17,10 +17,11 @@ type Options = {
   env: NodeJS.ProcessEnv;
   titleOf: (ticket: string) => string;
   handoffState: () => string;
+  onMoved: (ticket: string) => void;
 };
 
 // The gate waits in its hook while this window asks; the answer goes back through the file.
-export function watchAsks({ env, titleOf, handoffState }: Options): void {
+export function watchAsks({ env, titleOf, handoffState, onMoved }: Options): void {
   const asks = createFileAsks(path.join(os.homedir(), '.sluis', 'asks'));
   asks.listen(process.pid);
   let window: BrowserWindow | undefined;
@@ -85,7 +86,9 @@ export function watchAsks({ env, titleOf, handoffState }: Options): void {
   ipcMain.handle('ask-answer', (_event, id: unknown, answer: unknown) => {
     if (typeof id !== 'string' || id !== shown || (answer !== 'yes' && answer !== 'no')) return;
     answered = true;
+    const request = asks.pending().find(candidate => candidate.id === id);
     asks.answer(id, answer);
+    if (answer === 'yes' && request?.gate === 'handoff') onMoved(request.subject);
     setTimeout(close, RESULT_MS);
   });
 

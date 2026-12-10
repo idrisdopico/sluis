@@ -9,6 +9,8 @@ import { loadHubConfig } from '../src/cli/config';
 import type { TabView } from '../src/domains/status';
 
 import { watchAsks } from './ask-window';
+import { tabsToClose } from './close-after-move';
+import type { Moved } from './close-after-move';
 import type { CliResult } from './bridge';
 import { watchOpens } from './overlay';
 import { moveToFocusedArgs } from './panel-workspace';
@@ -194,11 +196,33 @@ function announce(tab: TabView): void {
   notification.show();
 }
 
+const closeWhenDone: Moved = new Map();
+
+function notify(title: string, body: string): void {
+  if (Notification.isSupported()) new Notification({ title, body, silent: false }).show();
+}
+
+// The same check as closing from the panel: work that is left keeps the tab open.
+async function closeMovedTab(ticket: string): Promise<void> {
+  const check = await runCli(['close', ticket, '--check']);
+  const warnings = check.ok ? (JSON.parse(check.stdout) as string[]) : [check.message];
+  if (warnings.length > 0) {
+    notify(`${ticket} moved, tab left open`, warnings.join('; '));
+    return;
+  }
+  const result = await runCli(['close', ticket, '--force']);
+  notify(result.ok ? `${ticket} moved and closed` : `${ticket} moved, tab left open`, result.message);
+  void refresh();
+}
+
 async function refresh(): Promise<void> {
   // A failed read keeps the last list, so the next good one does not announce old news.
   const tabs = await tryReadTabs();
   if (tabs === undefined) return;
-  for (const tab of newlyNeedingYou(lastTabs, tabs, focused)) announce(tab);
+  const { close, forget } = tabsToClose(closeWhenDone, tabs);
+  for (const ticket of [...close, ...forget]) closeWhenDone.delete(ticket);
+  for (const ticket of close) void closeMovedTab(ticket);
+  for (const tab of newlyNeedingYou(lastTabs, tabs, focused)) if (!close.includes(tab.task.ticket)) announce(tab);
   lastTabs = tabs;
   updateTray();
   if (panel?.isVisible() === true) panel.webContents.send('tabs', tabs);
@@ -306,7 +330,7 @@ if (!smoke && !app.requestSingleInstanceLock()) {
     tray.on('click', togglePanel);
     tray.on('right-click', () => tray?.popUpContextMenu(menu));
     overlays = watchOpens(progressDir, () => panel?.hide());
-    if (!smoke) watchAsks({ env: cliEnv, titleOf, handoffState });
+    if (!smoke) watchAsks({ env: cliEnv, titleOf, handoffState, onMoved: ticket => closeWhenDone.set(ticket, false) });
     setInterval(() => void refresh(), REFRESH_MS);
     setInterval(watchFocus, FOCUS_MS);
     void refresh();

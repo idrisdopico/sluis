@@ -23,7 +23,7 @@ function answer(value: 'yes' | 'no'): void {
   const { request, ticket, state } = current;
   current = undefined;
   document.body.classList.add(value === 'yes' ? 'moved' : 'kept');
-  element('eyebrow').textContent = value === 'yes' ? 'Moving · the agent carries on' : 'Not moved · the agent was told you said no';
+  element('eyebrow').textContent = value === 'yes' ? 'Moving · the tab closes when the agent is done' : 'Not moved · the agent was told you said no';
   element('heading').textContent = value === 'yes' ? `${ticket} goes to ${state}` : `${ticket} stays where it is`;
   element('keys').textContent = 'Closes by itself';
   element('left').textContent = '';

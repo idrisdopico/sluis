@@ -11,6 +11,8 @@ export type StoredTab = {
   free?: true;
   // The draft id a tab had before it got its ticket: its agent's hooks still name that one.
   contextId?: string;
+  // The terminal window seen when the tab opened: its title is the agent's to change.
+  terminalId?: string;
 };
 
 export type TabStore = {

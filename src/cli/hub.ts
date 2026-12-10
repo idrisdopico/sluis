@@ -1,3 +1,4 @@
+import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -163,8 +164,11 @@ export function recordSessionEvent(
   const id = contextTicket(hub, contextFile);
   if (id === undefined) return;
   const ticket = tabTicket(hub, id);
+  // The idle notice that follows a stop is an ask too: the turn it follows is still over.
+  const stopped = event === 'stopped' || (event === 'asked' && readSession(hub, ticket)?.stopped === true);
   const session: AgentSession = {
     waiting: event !== 'working',
+    ...(stopped ? { stopped: true as const } : {}),
     ...(event === 'asked' && message !== undefined && message !== '' ? { message: oneLine(message) } : {}),
   };
   const file = sessionFile(hub, ticket);
@@ -176,9 +180,9 @@ function readSession(hub: Hub, ticket: string): AgentSession | undefined {
   try {
     const value: unknown = JSON.parse(fs.readFileSync(sessionFile(hub, ticket), 'utf8'));
     if (typeof value !== 'object' || value === null) return undefined;
-    const { waiting, message } = value as Record<string, unknown>;
+    const { waiting, stopped, message } = value as Record<string, unknown>;
     if (typeof waiting !== 'boolean') return undefined;
-    return { waiting, ...(typeof message === 'string' ? { message } : {}) };
+    return { waiting, ...(stopped === true ? { stopped: true as const } : {}), ...(typeof message === 'string' ? { message } : {}) };
   } catch {
     return undefined;
   }
@@ -242,7 +246,8 @@ function tabTerminal(hub: Hub, workspace: string): AppWindow | undefined {
   const terminals = hub.windows
     .windows()
     .filter(window => window.workspace === workspace && window.app === hub.terminal.appName);
-  return terminals.find(window => window.title.startsWith(`${workspace} `)) ?? terminals[0];
+  const tab = hub.tabs.list().find(stored => stored.workspace === workspace);
+  return (tab === undefined ? undefined : terminals.find(window => isTabTerminal(tab, window))) ?? terminals[0];
 }
 
 // One AeroSpace command at a time: overlapping focus commands crash AeroSpace when windows float.
@@ -268,16 +273,22 @@ export function alignApps(hub: Hub, workspace: string): void {
   if (kept !== undefined) hub.windows.focusWindow(kept.id);
 }
 
+// Window ids start over when the machine restarts, so an id from before that names another window.
+function openedSinceRestart(tab: StoredTab): boolean {
+  return Date.parse(tab.openedAt) > Date.now() - os.uptime() * 1000;
+}
+
+// The window the tab opened, or one still titled with its key: the agent renames its terminal.
+function isTabTerminal(tab: StoredTab, window: AppWindow): boolean {
+  if (tab.terminalId !== undefined && window.id === tab.terminalId && openedSinceRestart(tab)) return true;
+  return [tab.ticket, tab.contextId].some(id => id !== undefined && (window.title === id || window.title.startsWith(`${id} `)));
+}
+
 // A tab's terminal can end up on another workspace; it is still the tab's running agent.
 function gatherTerminals(hub: Hub, tab: StoredTab): number {
   const strays = hub.windows
     .windows()
-    .filter(
-      w =>
-        w.app === hub.terminal.appName &&
-        [tab.ticket, tab.contextId].some(id => id !== undefined && w.title.startsWith(`${id} `)) &&
-        w.workspace !== tab.workspace,
-    );
+    .filter(w => w.app === hub.terminal.appName && isTabTerminal(tab, w) && w.workspace !== tab.workspace);
   for (const window of strays) hub.windows.moveWindow(window.id, tab.workspace);
   return strays.length;
 }
@@ -388,7 +399,7 @@ const SETTLE_MS = 200;
 // A new window lands on whichever workspace has focus when it appears, which is not always
 // the tab's: a focus change during the open would leave the tab looking empty. An app that
 // activates shows its last window first, which takes focus to that window's workspace.
-function openOnWorkspace(hub: Hub, app: string, workspace: string, open: () => void): void {
+function openOnWorkspace(hub: Hub, app: string, workspace: string, open: () => void): string[] {
   const before = new Set(hub.windows.windows().map(window => window.id));
   const wasHere = hub.windows.focusedWorkspace() === workspace;
   open();
@@ -397,10 +408,11 @@ function openOnWorkspace(hub: Hub, app: string, workspace: string, open: () => v
     if (fresh.length > 0) {
       fresh.filter(window => window.workspace !== workspace).forEach(window => hub.windows.moveWindow(window.id, workspace));
       if (wasHere && hub.windows.focusedWorkspace() !== workspace) hub.windows.focusWorkspace(workspace);
-      return;
+      return fresh.map(window => window.id);
     }
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, SETTLE_MS);
   }
+  return [];
 }
 
 type NewTab = {
@@ -445,7 +457,7 @@ function startTab(hub: Hub, { ticket, title, url, plan, idea, free }: NewTab, re
         : 'Terminal only: nothing left for an agent to do';
 
   report({ id: 'agent', label: agentLabel, state: 'active' });
-  openOnWorkspace(hub, hub.terminal.appName, plan.workspace, () =>
+  const [terminalId] = openOnWorkspace(hub, hub.terminal.appName, plan.workspace, () =>
     hub.terminal.openWindow({
       dir: plan.dir,
       title: `${ticket} ${oneLine(title)}`,
@@ -464,7 +476,7 @@ function startTab(hub: Hub, { ticket, title, url, plan, idea, free }: NewTab, re
   } else {
     report({ id: 'browser', label: 'No ticket page to open', state: 'skipped' });
   }
-  hub.tabs.save(tab);
+  hub.tabs.save({ ...tab, ...(terminalId !== undefined ? { terminalId } : {}) });
 
   report(
     runsAgent
@@ -578,6 +590,7 @@ export function adoptTicket(hub: Hub, contextFile: string, created: { ticket: st
     dir: draft.dir,
     openedAt: draft.openedAt,
     contextId: draft.ticket,
+    ...(draft.terminalId !== undefined ? { terminalId: draft.terminalId } : {}),
   });
   const session = sessionFile(hub, draft.ticket);
   if (fs.existsSync(session)) fs.renameSync(session, sessionFile(hub, created.ticket));

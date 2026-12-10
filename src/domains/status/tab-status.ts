@@ -5,7 +5,8 @@ export type TabStatus = 'waiting' | 'failed' | 'working' | 'done';
 export type TabWindow = { id: string; app: string; title: string };
 
 // What the agent session in a tab last reported through its hooks.
-export type AgentSession = { waiting: boolean; message?: string };
+// `stopped`: the agent ended its turn, which a question or a permission prompt is not.
+export type AgentSession = { waiting: boolean; stopped?: true; message?: string };
 
 export type Tab = {
   task: Task;

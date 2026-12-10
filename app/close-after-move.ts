@@ -5,15 +5,16 @@ import type { TabView } from '../src/domains/status';
 export type Moved = Map<string, boolean>;
 
 // After Move, the agent still has the rest of the finish to do; its tab closes once it stops.
+// A question or a permission prompt also waits for the developer, with the work unfinished.
 export function tabsToClose(moved: Moved, tabs: readonly TabView[]): { close: string[]; forget: string[] } {
   const close: string[] = [];
   const forget: string[] = [];
   for (const [ticket, seenWorking] of moved) {
     const tab = tabs.find(candidate => candidate.task.ticket === ticket);
-    const waiting = tab?.session?.waiting;
+    const session = tab?.session;
     if (tab === undefined) forget.push(ticket);
-    else if (waiting === false) moved.set(ticket, true);
-    else if (waiting === true && seenWorking) close.push(ticket);
+    else if (session?.waiting === false) moved.set(ticket, true);
+    else if (session?.stopped === true && seenWorking) close.push(ticket);
   }
   return { close, forget };
 }

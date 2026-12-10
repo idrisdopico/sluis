@@ -588,6 +588,14 @@ describe('opening a tab from an idea', () => {
     expect(context).not.toContain('Stage now');
   });
 
+  it('still knows the terminal after the draft became a ticket', () => {
+    const { hub } = fakeHub('new', false);
+    openIdea(hub, 'Dark mode');
+    adoptTicket(hub, draftContext('NEW-1'), { ticket: 'ABC-7', url: '' });
+
+    expect(hub.tabs.list().map(tab => [tab.ticket, tab.terminalId])).toEqual([['ABC-7', 't-1']]);
+  });
+
   it('refuses an empty idea', () => {
     expect(() => openIdea(fakeHub('new', false).hub, '   ')).toThrow('Type the idea first.');
   });
@@ -604,6 +612,20 @@ describe('a session without a ticket', () => {
     expect(listTabs(hub).map(tab => [tab.task.ticket, tab.title, tab.status, tab.detail])).toEqual([
       ['SESSION-1', 'Session', 'waiting', 'Ready for your first message'],
     ]);
+  });
+
+  it('tells a stop from a question, and keeps the stop through the idle notice after it', () => {
+    const { hub } = fakeHub('new', false);
+    openSession(hub, '');
+    const session = () => listTabs(hub)[0]?.session;
+
+    recordSessionEvent(hub, contextOf('SESSION-1'), 'working');
+    recordSessionEvent(hub, contextOf('SESSION-1'), 'asked', { message: 'Claude needs your permission' });
+    expect(session()).toEqual({ waiting: true, message: 'Claude needs your permission' });
+
+    recordSessionEvent(hub, contextOf('SESSION-1'), 'stopped');
+    recordSessionEvent(hub, contextOf('SESSION-1'), 'asked', { message: 'Claude is waiting for your input' });
+    expect(session()).toEqual({ waiting: true, stopped: true, message: 'Claude is waiting for your input' });
   });
 
   it('shows a session as working once you sent it something', () => {
@@ -662,6 +684,38 @@ describe('opening and closing safely', () => {
     openTab(hub, 'ABC-1');
 
     expect(hub.windows.focusedWorkspace()).toBe('ABC-1');
+  });
+
+  it('knows a strayed terminal by the window it opened, whatever its title became', () => {
+    openTab(fakeHub('planned', true).hub, 'ABC-1');
+    const stray = { id: 't-1', workspace: 'main', app: 'iTerm2', title: 'Claude Code' };
+    const { hub, calls } = fakeHub('planned', true, false, { windowCount: 0, windows: [stray] });
+
+    expect(openTab(hub, 'ABC-1')).toBe('Switched to ABC-1.');
+    expect(calls.moved).toEqual(['t-1>ABC-1']);
+    expect(calls.terminals).toHaveLength(0);
+  });
+
+  it('knows a strayed terminal titled with the bare key', () => {
+    openTab(fakeHub('planned', true).hub, 'ABC-1');
+    const stray = { id: '7', workspace: 'main', app: 'iTerm2', title: 'ABC-1' };
+    const { hub, calls } = fakeHub('planned', true, false, { windowCount: 0, windows: [stray] });
+
+    expect(openTab(hub, 'ABC-1')).toBe('Switched to ABC-1.');
+    expect(calls.moved).toEqual(['7>ABC-1']);
+  });
+
+  it('does not trust a window id from before the last restart: ids start over', () => {
+    const { hub, calls } = fakeHub('planned', true, false, {
+      windowCount: 0,
+      windows: [{ id: 'x-9', workspace: 'main', app: 'iTerm2', title: 'Claude Code' }],
+    });
+    hub.tabs.save({ ticket: 'ABC-1', title: 'T', url: '', workspace: 'ABC-1', dir: '/repo', openedAt: '2000-01-01T00:00:00.000Z', terminalId: 'x-9' });
+
+    openTab(hub, 'ABC-1');
+
+    expect(calls.moved).toEqual([]);
+    expect(calls.terminals).toHaveLength(1);
   });
 
   it('switches to a tab whose terminal strayed to another workspace, instead of starting it again', () => {

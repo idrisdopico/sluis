@@ -14,6 +14,8 @@ export type Tab = {
   workspace: string;
   windows: TabWindow[];
   current: boolean;
+  // Opened from an idea: no ticket exists yet.
+  draft?: true;
 };
 
 export type TabView = Tab & {
@@ -52,7 +54,10 @@ export function closeWarnings(view: TabView, pendingWork: readonly string[], now
 
 export function viewTabs(tabs: readonly Tab[]): TabView[] {
   return tabs
-    .map(tab => ({ ...tab, ...statusOf(tab.task, tab.session) }))
+    .map(tab => {
+      const status = statusOf(tab.task, tab.session);
+      return { ...tab, ...status, ...(tab.draft === true && status.detail === 'Planning' ? { detail: 'Planning your idea' } : {}) };
+    })
     .sort(
       (a, b) =>
         ORDER[a.status] - ORDER[b.status] ||

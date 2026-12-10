@@ -526,7 +526,9 @@ describe('opening a tab from an idea', () => {
     expect(calls.browsers).toEqual([]);
     expect(calls.focused[0]).toBe('NEW-1');
     expect(calls.terminals[0]?.command).toBe("agent --model opus '/start-plan Skip button on preroll ads'");
-    expect(listTabs(hub).map(tab => [tab.task.ticket, tab.title])).toEqual([['NEW-1', 'Skip button on preroll ads']]);
+    expect(listTabs(hub).map(tab => [tab.task.ticket, tab.title, tab.detail])).toEqual([
+      ['NEW-1', 'Skip button on preroll ads', 'Planning your idea'],
+    ]);
   });
 
   it('gives every draft its own id, also next to one that already got its ticket', () => {

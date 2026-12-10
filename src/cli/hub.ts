@@ -550,6 +550,7 @@ export function listTabs(hub: Hub): TabView[] {
       task: taskFrom(hub.flow.describeTask(tab.ticket)),
       title: tab.title,
       workspace: tab.workspace,
+      ...(tab.idea !== undefined ? { draft: true as const } : {}),
       ...withSession(readSession(hub, tab.ticket)),
       windows: windows
         .filter(window => window.workspace === tab.workspace)

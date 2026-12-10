@@ -4,6 +4,7 @@ import path from 'node:path';
 import { BrowserWindow, screen } from 'electron';
 
 import type { OpenProgress } from './bridge';
+import { isStalled } from './overlay-stall';
 import { releaseSteps, type StepEvent } from './overlay-steps';
 import { overlayWindowOptions } from './overlay-window';
 
@@ -11,6 +12,7 @@ const SESSION_TIMEOUT_MS = 45000;
 const SESSION_POLL_MS = 250;
 const HOLD_MS = 900;
 const FAILED_HOLD_MS = 2500;
+const STALL_CHECK_MS = 5000;
 const TICKET_FILE = /^([A-Z][A-Z0-9]+-\d+)\.jsonl$/;
 
 type Event = { type?: unknown; run?: unknown; message?: unknown } & StepEvent;
@@ -19,6 +21,8 @@ type Run = {
   id: string;
   seen: number;
   startedAt: number;
+  lastEventAt: number;
+  ended: boolean;
   overlay?: BrowserWindow;
   loaded: Promise<void>;
   waitFor?: string;
@@ -94,6 +98,8 @@ export function watchOpens(dir: string, onShown: () => void): OpenWatcher {
   };
 
   const handle = (ticket: string, run: Run, event: Event): void => {
+    run.lastEventAt = Date.now();
+    run.ended = run.ended || event.type === 'failed' || event.type === 'done';
     if (event.type === 'step') {
       const released = releaseSteps(run.held, event, run.overlay !== undefined);
       run.held = released.held;
@@ -143,7 +149,7 @@ export function watchOpens(dir: string, onShown: () => void): OpenWatcher {
     if (id === undefined) return;
     let run = runs.get(ticket);
     if (run?.id !== id) {
-      run = { id, seen: 0, startedAt: Date.now() - 1000, loaded: Promise.resolve(), sessionLabel: '', held: [] };
+      run = { id, seen: 0, startedAt: Date.now() - 1000, lastEventAt: Date.now(), ended: false, loaded: Promise.resolve(), sessionLabel: '', held: [] };
       runs.set(ticket, run);
     }
     for (const event of events.slice(run.seen)) handle(ticket, run, event);
@@ -154,12 +160,20 @@ export function watchOpens(dir: string, onShown: () => void): OpenWatcher {
     const ticket = TICKET_FILE.exec(name)?.[1];
     const id = runId(readEvents(path.join(dir, name)));
     if (ticket !== undefined && id !== undefined) {
-      runs.set(ticket, { id, seen: Number.MAX_SAFE_INTEGER, startedAt: 0, loaded: Promise.resolve(), sessionLabel: '', held: [] });
+      runs.set(ticket, { id, seen: Number.MAX_SAFE_INTEGER, startedAt: 0, lastEventAt: 0, ended: true, loaded: Promise.resolve(), sessionLabel: '', held: [] });
     }
   }
   fs.watch(dir, (_kind, name) => {
     if (typeof name === 'string') update(name);
   });
+  setInterval(() => {
+    for (const [ticket, run] of runs) {
+      if (!isStalled({ showing: run.overlay !== undefined, ended: run.ended, lastEventAt: run.lastEventAt }, Date.now())) continue;
+      run.ended = true;
+      send(run, { type: 'failed', message: 'The open stopped without finishing. Try again.' });
+      close(ticket, run, FAILED_HOLD_MS);
+    }
+  }, STALL_CHECK_MS);
 
   return {
     overlay: ticket => runs.get(ticket)?.overlay,

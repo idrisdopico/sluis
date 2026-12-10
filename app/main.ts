@@ -14,6 +14,7 @@ import type { Moved } from './close-after-move';
 import type { CliResult } from './bridge';
 import { watchOpens } from './overlay';
 import { moveToFocusedArgs } from './panel-workspace';
+import { cliResult } from './cli-result';
 import { smokeApp } from './smoke';
 import { TRAY_GUID } from './tray-options';
 import { needsYou, newlyNeedingYou, trayTitle } from './tray-title';
@@ -55,11 +56,7 @@ function runCli(args: string[]): Promise<CliResult & { stdout: string }> {
       process.execPath,
       [cliScript(), ...args],
       { env: cliEnv, timeout: 60000 },
-      (error, stdout, stderr) => {
-        const output = (error === null ? stdout : stderr.trim() !== '' ? stderr : stdout).trim();
-        const message = output.replace(/^sluis: /, '');
-        resolve({ ok: error === null, message, stdout });
-      },
+      (error, stdout, stderr) => resolve(cliResult(error, stdout, stderr)),
     );
   });
 }

@@ -290,7 +290,7 @@ Must hold: an empty search (or the prefix alone) shows Main, every tab under a h
 Must hold: ⏎ and a click do the same on every kind of row. → shows a tab's windows, ← hides them, ⏎ on a window focuses it. ⌘⌫ turns the row red with the warnings, ⏎ closes, esc keeps. During an open the panel takes no other action. A failed open brings the panel back with the search kept and the message in red.
 
 - Covered: the smoke test checks the kept search (`app/smoke.ts`, "panel after a failed open").
-- Not covered: every key and click handler in `app/renderer/panel.ts`. A click was dead until 2026-12-10 and no test would have shown it. ⌘⌫ followed quickly by ⏎ opens instead of closing (the check takes about a second). A CLI call that hits the 60 second limit comes back with an empty message.
+- Not covered: every key and click handler in `app/renderer/panel.ts`. A click was dead until 2026-12-10 and no test would have shown it. ⌘⌫ followed quickly by ⏎ opens instead of closing (the check takes about a second). A CLI call that hits the 60 second limit says so (`cliResult`, `test/hub/cli-result.test.ts`).
 - Manual:
     1. Click a tab's row. Expected: the panel hides and you are on that tab. Click a group header. Expected: nothing happens.
     2. Click "Main". Expected: you are on `main`. Open the panel again and click "New session" at the bottom. Expected: a new session tab (H7).
@@ -303,7 +303,7 @@ Must hold: ⏎ and a click do the same on every kind of row. → shows a tab's w
 Must hold: every new open shows it, whoever started it. Nothing shows until the ticket is found. Steps update live. It never takes focus or clicks. It waits up to 45 seconds for the session marker, then fades. On failure it shows the message and closes.
 
 - Covered: `test/hub/overlay-steps.test.ts` (four tests), `test/hub/overlay-window.test.ts` (three tests), the smoke test (`app/smoke.ts`, "overlay": the real page shows the heading and two steps).
-- Not covered: the `done` and `failed` paths, the session wait, `dismiss`. An open that ends without `done` or `failed` leaves the overlay up for good: nothing times it out. A file event that is missed has no second chance (no polling).
+- Not covered: the `done` and `failed` paths, the session wait, `dismiss`. An open that ends without `done` or `failed` closes its overlay after 90 seconds without a new step (`isStalled`, `test/hub/overlay-stall.test.ts`); the timer that calls it in `app/overlay.ts` is not covered. A file event that is missed has no second chance (no polling).
 - Manual: H1 step 3 and H3.
 
 ### A6. Tray title and notifications
@@ -321,7 +321,7 @@ Must hold: the title names where you are and how many tabs need you. One notific
 Must hold: it shows for the oldest pending hand-off, on the workspace you are on. Move or ⏎ allows, Not now or esc refuses. It closes by itself when the agent is interrupted. One at a time.
 
 - Covered: `test/hub/ask-view.test.ts`, "shows the request that has waited longest"; `test/hub/asks.test.ts` (file channel).
-- Not covered: `app/ask-window.ts` and `app/renderer/ask.ts`. The "In Progress" badge is fixed text (known). The window takes focus when it appears and ⏎ means Move, so a ⏎ typed for another app at that moment moves the ticket. After you switch workspace the window is no longer in view, and nothing else (tray, panel, notification) says a move is waiting. A request left by a killed hook shows again if its pid is reused.
+- Not covered: `app/ask-window.ts` and `app/renderer/ask.ts`. The "In Progress" badge is fixed text (known). The window takes focus when it appears and ⏎ means Move; no answer counts in the first 800 ms (`isArmed`, `test/hub/ask-view.test.ts`), which stops a key already on its way but not one typed a second later without looking. After you switch workspace the window is no longer in view, and nothing else (tray, panel, notification) says a move is waiting. A request left by a killed hook shows again if its pid is reused.
 - Manual:
     1. Let the flow reach its hand-off in tab ABC-1. Expected: a window "Move ABC-1 to <state>?" on your current workspace, focused on the Move button.
     2. Press esc. Expected: "ABC-1 stays where it is", the window closes, the agent reports it was not moved, the ticket did not change.

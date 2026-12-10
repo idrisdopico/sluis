@@ -1,3 +1,4 @@
+import { isArmed } from '../ask-view';
 import type { AskShown } from '../ask-view';
 import type { SluisBridge } from '../bridge';
 
@@ -17,9 +18,10 @@ const element = (id: string): HTMLElement => {
 };
 
 let current: AskShown | undefined;
+let shownAt = 0;
 
 function answer(value: 'yes' | 'no'): void {
-  if (current === undefined) return;
+  if (current === undefined || !isArmed(shownAt, Date.now())) return;
   const { request, ticket, state } = current;
   current = undefined;
   document.body.classList.add(value === 'yes' ? 'moved' : 'kept');
@@ -32,6 +34,7 @@ function answer(value: 'yes' | 'no'): void {
 
 sluis.onAsk(shown => {
   current = shown;
+  shownAt = Date.now();
   document.body.className = '';
   element('eyebrow').textContent = 'The agent wants to move the ticket';
   element('heading').textContent = `Move ${shown.ticket} to ${shown.state}?`;

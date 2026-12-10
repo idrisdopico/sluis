@@ -11,6 +11,7 @@ import type { TabView } from '../src/domains/status';
 import { watchAsks } from './ask-window';
 import { tabsToClose } from './close-after-move';
 import type { Moved } from './close-after-move';
+import { loadMoved, saveMoved } from './moved-store';
 import type { CliResult } from './bridge';
 import { watchOpens } from './overlay';
 import { moveToFocusedArgs } from './panel-workspace';
@@ -194,6 +195,12 @@ function announce(tab: TabView): void {
 }
 
 const closeWhenDone: Moved = new Map();
+const movedFile = (): string => path.join(smoke ? progressDir : path.join(os.homedir(), '.sluis'), 'moved.json');
+
+function rememberMove(ticket: string): void {
+  closeWhenDone.set(ticket, false);
+  saveMoved(movedFile(), closeWhenDone);
+}
 
 function notify(title: string, body: string): void {
   if (Notification.isSupported()) new Notification({ title, body, silent: false }).show();
@@ -216,8 +223,10 @@ async function refresh(): Promise<void> {
   // A failed read keeps the last list, so the next good one does not announce old news.
   const tabs = await tryReadTabs();
   if (tabs === undefined) return;
+  const before = JSON.stringify([...closeWhenDone]);
   const { close, forget } = tabsToClose(closeWhenDone, tabs);
   for (const ticket of [...close, ...forget]) closeWhenDone.delete(ticket);
+  if (JSON.stringify([...closeWhenDone]) !== before) saveMoved(movedFile(), closeWhenDone);
   for (const ticket of close) void closeMovedTab(ticket);
   for (const tab of newlyNeedingYou(lastTabs, tabs, focused)) if (!close.includes(tab.task.ticket)) announce(tab);
   lastTabs = tabs;
@@ -342,7 +351,10 @@ if (!smoke && !app.requestSingleInstanceLock()) {
     tray.on('click', togglePanel);
     tray.on('right-click', () => tray?.popUpContextMenu(menu));
     overlays = watchOpens(progressDir, () => panel?.hide());
-    if (!smoke) watchAsks({ env: cliEnv, titleOf, handoffState, onMoved: ticket => closeWhenDone.set(ticket, false) });
+    if (!smoke) {
+      for (const [ticket, seenWorking] of loadMoved(movedFile())) closeWhenDone.set(ticket, seenWorking);
+      watchAsks({ env: cliEnv, titleOf, handoffState, onMoved: rememberMove });
+    }
     setInterval(() => void refresh(), REFRESH_MS);
     setInterval(watchFocus, FOCUS_MS);
     void refresh();

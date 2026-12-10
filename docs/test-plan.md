@@ -17,9 +17,9 @@ Update this file when you add a flow or a state file.
 | ----- | ---------- | ------- | --------------- |
 | `~/.config/sluis/config.json` | you | every CLI command; the app on each panel show | a syntax error fails every command with a bare JSON error |
 | `~/.sluis/tabs.json` | `open`, `idea`, `session`, `close`, the adopt step in `session-event`, and `open` when it drops a tab without windows | every hub command | two commands write at once: read, change, write has no lock, the last writer wins |
-| `~/.sluis/context/<ID>.md` | each new open | `session-context`; its presence lets `session-event` write | never deleted, not rewritten when a draft gets its ticket |
+| `~/.sluis/context/<ID>.md` | each new open | `session-context`; its presence lets `session-event` write | never deleted; rewritten for the ticket when a draft gets one |
 | `~/.sluis/context/<ID>.session` | `session-context` | the overlay (waits for a newer mtime) | never deleted; the mtime check makes an old one harmless |
-| `~/.sluis/sessions/<KEY>.json` | `session-event` | `tabs`, the app (close after Move) | a tab is dropped because its windows are gone: the file stays and is read again when that id is reused |
+| `~/.sluis/sessions/<KEY>.json` | `session-event` | `tabs`, the app (close after Move) | removed with the tab, by `close` and when a tab without windows is dropped |
 | `~/.sluis/progress/<ID>.jsonl` | each new open | the app's overlay watcher | an open that is killed leaves no `done` or `failed` line |
 | `~/.sluis/progress/<ID>.lock` | each new open | the next open of that id | left behind by a killed open; taken over after 2 minutes |
 | `~/.sluis/asks/app.pid` | the app at start | the gate hook | the app crashes and the pid is reused by another process |
@@ -29,7 +29,8 @@ Update this file when you add a flow or a state file.
 | the flow's artifact folder (`progress.json`, `plan.md`) | the flow | `tabs`, `open`, `session-context` | the flow lags behind the tracker (decision 2026-12-08) |
 | `~/.claude/settings.json` hooks | you (protected) | Claude Code | the hooks name one Node binary and the repo's `dist/` by absolute path |
 | `<mainCheckout>/.claude/worktrees/sluis-ideas` | `idea` | every draft tab, they share it | two drafts open at once; the folder exists but is no longer a worktree |
-| the app's memory: last tab list, tickets to close after Move, overlay runs, the shown ask | the app | the app | the app restarts (also on `pnpm app:install`) |
+| `~/.sluis/moved.json` | the app, after Move | the app at start | removed with its last ticket; a tab closed by hand is forgotten on the next refresh |
+| the app's memory: last tab list, overlay runs, the shown ask | the app | the app | the app restarts (also on `pnpm app:install`) |
 | `/Applications/Sluis.app/Contents/Resources/main.mjs` | `pnpm app:install` | the panel | `dist/` is rebuilt and the app is not reinstalled |
 
 ## Gate
@@ -321,7 +322,7 @@ Must hold: the title names where you are and how many tabs need you. One notific
 Must hold: it shows for the oldest pending hand-off, on the workspace you are on. Move or ⏎ allows, Not now or esc refuses. It closes by itself when the agent is interrupted. One at a time.
 
 - Covered: `test/hub/ask-view.test.ts`, "shows the request that has waited longest"; `test/hub/asks.test.ts` (file channel).
-- Not covered: `app/ask-window.ts` and `app/renderer/ask.ts`. The "In Progress" badge is fixed text (known). The window takes focus when it appears and ⏎ means Move; no answer counts in the first 800 ms (`isArmed`, `test/hub/ask-view.test.ts`), which stops a key already on its way but not one typed a second later without looking. After you switch workspace the window is no longer in view, and nothing else (tray, panel, notification) says a move is waiting. A request left by a killed hook shows again if its pid is reused.
+- Not covered: `app/ask-window.ts` and `app/renderer/ask.ts`. The window takes focus when it appears and ⏎ means Move; no answer counts in the first 800 ms (`isArmed`, `test/hub/ask-view.test.ts`), which stops a key already on its way but not one typed a second later without looking. After you switch workspace the window is no longer in view, and nothing else (tray, panel, notification) says a move is waiting. A request left by a killed hook shows again if its pid is reused.
 - Manual:
     1. Let the flow reach its hand-off in tab ABC-1. Expected: a window "Move ABC-1 to <state>?" on your current workspace, focused on the Move button.
     2. Press esc. Expected: "ABC-1 stays where it is", the window closes, the agent reports it was not moved, the ticket did not change.

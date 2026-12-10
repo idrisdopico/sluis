@@ -117,6 +117,17 @@ body {
   list-style: none;
 }
 
+#pinned {
+  margin: 0;
+  padding: 6px;
+  border-top: 1px solid var(--separator);
+  list-style: none;
+}
+
+#pinned:empty {
+  display: none;
+}
+
 .row {
   display: grid;
   grid-template-columns: 10px 1fr auto;

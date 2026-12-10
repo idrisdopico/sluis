@@ -36,6 +36,7 @@ const LABEL: Record<TabStatus, string> = {
 
 const query = document.getElementById('query') as HTMLInputElement;
 const list = document.getElementById('rows') as HTMLUListElement;
+const pinned = document.getElementById('pinned') as HTMLUListElement;
 const message = document.getElementById('message') as HTMLParagraphElement;
 const hints = document.getElementById('hints') as HTMLElement;
 const panel = document.querySelector('.panel') as HTMLElement;
@@ -190,7 +191,13 @@ function hint(text: string): HTMLElement {
 function render(): void {
   const all = rows();
   selected = Math.min(selected, Math.max(all.length - 1, 0));
-  list.replaceChildren(...all.map((row, index) => rowNode(row, index === selected)));
+  const nodes = all.map((row, index) => {
+    const node = rowNode(row, index === selected);
+    node.dataset.index = String(index);
+    return { node, pin: row.kind === 'session' };
+  });
+  list.replaceChildren(...nodes.filter(({ pin }) => !pin).map(({ node }) => node));
+  pinned.replaceChildren(...nodes.filter(({ pin }) => pin).map(({ node }) => node));
   if (all.length === 0) {
     list.append(
       element('li', 'empty', tabs.length === 0 ? 'No tabs yet. Type a ticket key to open one.' : 'No tab matches.'),
@@ -344,15 +351,17 @@ query.addEventListener('input', () => {
   render();
 });
 document.addEventListener('keydown', onKey);
-list.addEventListener('click', event => {
-  const row = event.target instanceof Element ? event.target.closest('li.row') : null;
-  const index = row === null ? -1 : [...list.children].indexOf(row);
+function onClick(event: MouseEvent): void {
+  const row = event.target instanceof Element ? event.target.closest<HTMLElement>('li.row') : null;
+  const index = Number(row?.dataset.index ?? -1);
   if (index === -1 || opening) return;
   selected = index;
   confirm = undefined;
   render();
   void openSelected();
-});
+}
+list.addEventListener('click', onClick);
+pinned.addEventListener('click', onClick);
 sluis.onTabs(next => {
   tabs = next;
   if (startOnCurrent) selected = startRow(rows(), here);

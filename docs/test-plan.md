@@ -30,6 +30,7 @@ Update this file when you add a flow or a state file.
 | `~/.claude/settings.json` hooks | you (protected) | Claude Code | the hooks name one Node binary and the repo's `dist/` by absolute path |
 | `<mainCheckout>/.claude/worktrees/sluis-ideas` | `idea` | every draft tab, they share it | two drafts open at once; the folder exists but is no longer a worktree |
 | `~/.sluis/moved.json` | the app, after Move | the app at start | removed with its last ticket; a tab closed by hand is forgotten on the next refresh |
+| `~/.sluis/bar.json` | the app, from Show Top Bar in the tray menu | the app at start | never removed; a missing or broken file means the bar shows |
 | the app's memory: last tab list, overlay runs, the shown ask | the app | the app | the app restarts (also on `pnpm app:install`) |
 | `/Applications/Sluis.app/Contents/Resources/main.mjs` | `pnpm app:install` | the panel | `dist/` is rebuilt and the app is not reinstalled |
 
@@ -371,6 +372,32 @@ Must hold: every commit and push runs `pnpm check` on the files on disk.
 - Covered: by use. `test/hub/git-worktree.test.ts` clears `GIT_*` so it passes inside the hook.
 - Not covered: `test/hub/git-repository.test.ts` does not clear `GIT_*`, and the git adapters pass the environment on as it is. It passes inside the hook today; the same leak can reach it.
 - Manual, in your own terminal (the gate denies an agent this command, see G5): `git config core.hooksPath`. Expected: `.githooks`.
+
+### A13. The top bar
+
+Must hold:
+- **Placement:** one bar at the top of the main screen. On a screen with a notch it fills the strip beside the notch, at the height macOS keeps free of windows; elsewhere it is a 32 px capsule.
+- **Focus:** it never takes focus, and it shows on the workspace that screen shows.
+- **Tabs:** it shows the tabs in the panel's order, with a line between tickets, ideas and sessions. The current tab carries its title. A waiting or failed tab carries its detail, which sits beside the clock on a notch screen. Tabs that do not fit go into "+N" with the most urgent state among them. The current tab never goes there.
+- **Clicks:** a tab switches to it through `open`, as the panel does. The Sluis icon, + and "+N" open the panel.
+- **System items:** battery, date and time. A Mac without a battery shows none.
+
+Covered:
+- `test/hub/bar-model.test.ts`: the order, the current tab, the notes, groups, overflow, the notch split, the clock text.
+- `test/hub/bar-window.test.ts`: placement from the screen sizes, and window options.
+- `test/hub/visible-workspaces.test.ts`: the workspace on the bar's screen, not the focused one.
+- `test/hub/battery.test.ts`, `test/hub/bar-setting.test.ts`.
+- The smoke run: the page draws the tabs it is sent, and its clock runs.
+
+Not covered:
+- The follow on a workspace switch. AeroSpace adopts the window after its first click and parks it in a corner on every other workspace. The app moves it along within half a second, or at once after a switch from the bar. The width estimate for "+N" is a guess per character, so a pill with wide letters can be cut off at the edge.
+- An external screen. Only the main screen gets a bar, and a window there can sit under it.
+
+Manual:
+1. Click a tab in the bar. Expected: you are on its workspace, the bar is still there, and that tab carries its title.
+2. Press ⌥0. Expected: the bar is still there within half a second, with no tab marked.
+3. Click the Sluis icon. Expected: the panel opens.
+4. Untick Show Top Bar in the tray menu, then quit and start the app. Expected: no bar until you tick it again.
 
 ## Where the test fake differs from the real systems
 

@@ -28,10 +28,17 @@ function text(value: unknown): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
+function readConfig(): unknown {
+  if (!fs.existsSync(CONFIG_FILE)) return {};
+  try {
+    return JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+  } catch (error) {
+    throw new Error(`Cannot read ${CONFIG_FILE}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 export function loadHubConfig(): HubConfig {
-  const raw: unknown = fs.existsSync(CONFIG_FILE)
-    ? JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'))
-    : {};
+  const raw = readConfig();
   const config = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
   const flow = (config.flow ?? {}) as Record<string, unknown>;
   const pluginDir = expand(text(flow.pluginDir));

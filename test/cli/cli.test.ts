@@ -1,0 +1,86 @@
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+// The real command line and hook, each as a process of its own, with a scratch home folder
+// and a stand-in for AeroSpace first on the PATH. Nothing here reads the developer's own state.
+const REPO = path.resolve(import.meta.dirname, '..', '..');
+const LOADER = path.join(REPO, 'node_modules', 'tsx', 'dist', 'loader.mjs');
+const AEROSPACE = '#!/bin/sh\ncase "$*" in *--json*) echo "[]";; *--focused*) echo main;; esac\n';
+
+let home: string;
+
+beforeEach(() => {
+  home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sluis-cli-')));
+  fs.mkdirSync(path.join(home, 'bin'));
+  fs.writeFileSync(path.join(home, 'bin', 'aerospace'), AEROSPACE, { mode: 0o755 });
+});
+
+afterEach(() => {
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+function run(script: 'main' | 'hook', args: string[], input = '') {
+  const result = spawnSync(process.execPath, ['--import', LOADER, path.join(REPO, 'src', 'cli', `${script}.ts`), ...args], {
+    cwd: home,
+    input,
+    encoding: 'utf8',
+    env: { HOME: home, PATH: `${path.join(home, 'bin')}:/usr/bin:/bin` },
+  });
+  return { status: result.status, stdout: result.stdout.trim(), stderr: result.stderr.trim() };
+}
+
+const toolCall = (command: string) =>
+  JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: home });
+
+describe('the gate hook as a process', { timeout: 20000 }, () => {
+  it('lets an ordinary command through, silently', () => {
+    expect(run('hook', [], toolCall('ls'))).toEqual({ status: 0, stdout: '', stderr: '' });
+  });
+
+  it('blocks with exit 2 and the reason for the agent', () => {
+    const result = run('hook', [], toolCall('gh pr merge 12'));
+
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('Merging a pull request is never allowed.');
+  });
+
+  it('says so when it could not read the tool call', () => {
+    const result = run('hook', [], 'not json');
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('could not read the tool call');
+  });
+});
+
+describe('the command line as a process', { timeout: 20000 }, () => {
+  it('prints the usage and exits 2 for a command it does not know', () => {
+    const result = run('main', ['nonsense']);
+
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('usage: sluis open <ticket>');
+  });
+
+  it('lists no tabs on a machine without any, as JSON', () => {
+    expect(run('main', ['tabs', '--json'])).toEqual({ status: 0, stdout: '[]', stderr: '' });
+  });
+
+  it('stays silent and exits 0 in a hook, whatever it is fed', () => {
+    expect(run('main', ['session-event', 'stopped'], 'garbage')).toEqual({ status: 0, stdout: '', stderr: '' });
+    expect(run('main', ['session-context'])).toEqual({ status: 0, stdout: '', stderr: '' });
+  });
+
+  it('names the config file when it cannot be read', () => {
+    const file = path.join(home, '.config', 'sluis', 'config.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '{');
+
+    const result = run('main', ['tabs', '--json']);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(file);
+  });
+});

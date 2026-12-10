@@ -3,6 +3,7 @@ import type { TabStatus, TabView, TabWindow } from '../../src/domains/status';
 import { ticketFromPaste } from '../../src/domains/workspace/ticket-key';
 
 import type { SluisBridge } from '../bridge';
+import { isCurrent, startRow } from '../current-tab';
 
 function bridge(): SluisBridge {
   const value: unknown = Reflect.get(window, 'sluis');
@@ -41,6 +42,8 @@ let confirm: Confirm | undefined;
 let opening = false;
 let prefix = '';
 let expanded: string | undefined;
+let here: string | undefined;
+let startOnCurrent = false;
 
 function rows(): Row[] {
   // The pre-filled prefix alone is not a search yet.
@@ -133,7 +136,7 @@ function rowNode(row: Row, isSelected: boolean): HTMLLIElement {
   } else {
     const { tab } = row;
     item.dataset.status = tab.status;
-    if (tab.current) {
+    if (isCurrent(tab, here)) {
       item.classList.add('current');
       item.setAttribute('aria-current', 'true');
       line.append(eyeIcon());
@@ -248,6 +251,7 @@ async function startClose(): Promise<void> {
 }
 
 function onKey(event: KeyboardEvent): void {
+  startOnCurrent = false;
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault();
     confirm = undefined;
@@ -290,6 +294,7 @@ query.addEventListener('paste', event => {
   query.dispatchEvent(new Event('input'));
 });
 query.addEventListener('input', () => {
+  startOnCurrent = false;
   selected = 0;
   confirm = undefined;
   expanded = undefined;
@@ -298,15 +303,18 @@ query.addEventListener('input', () => {
 document.addEventListener('keydown', onKey);
 sluis.onTabs(next => {
   tabs = next;
+  if (startOnCurrent) selected = startRow(rows(), here);
   render();
 });
-sluis.onShown(next => {
+sluis.onShown((next, workspace) => {
   if (opening) return;
   prefix = next;
+  here = workspace;
   query.value = prefix;
   confirm = undefined;
   expanded = undefined;
-  selected = 0;
+  selected = startRow(rows(), here);
+  startOnCurrent = true;
   say('');
   render();
   query.focus();

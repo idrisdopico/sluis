@@ -132,9 +132,10 @@ async function showPanel(reset = true): Promise<void> {
   const [panelWidth = 680] = target.getSize();
   const place = (): void => target.setPosition(Math.round(x + (width - panelWidth) / 2), Math.round(y + height * 0.18));
   place();
-  if (reset) target.webContents.send('shown', ticketPrefix());
+  const workspace = focusedNow();
+  if (reset) target.webContents.send('shown', ticketPrefix(), workspace);
   target.show();
-  const move = moveToFocusedArgs(target.getMediaSourceId(), focusedNow());
+  const move = moveToFocusedArgs(target.getMediaSourceId(), workspace);
   if (move !== undefined) {
     try {
       execFileSync('aerospace', move, { env: cliEnv, timeout: 2000, stdio: 'ignore' });

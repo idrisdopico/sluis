@@ -17,6 +17,6 @@ export type SluisBridge = {
   focusWindow: (id: string) => Promise<CliResult>;
   hide: () => void;
   onTabs: (listener: (tabs: TabView[]) => void) => void;
-  onShown: (listener: (prefix: string) => void) => void;
+  onShown: (listener: (prefix: string, workspace: string | undefined) => void) => void;
   onOpenProgress: (listener: (event: OpenProgress) => void) => void;
 };

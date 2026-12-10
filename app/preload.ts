@@ -15,7 +15,9 @@ const bridge: SluisBridge = {
     ipcRenderer.on('tabs', (_event, tabs: TabView[]) => listener(tabs));
   },
   onShown: listener => {
-    ipcRenderer.on('shown', (_event, prefix: unknown) => listener(typeof prefix === 'string' ? prefix : ''));
+    ipcRenderer.on('shown', (_event, prefix: unknown, workspace: unknown) =>
+      listener(typeof prefix === 'string' ? prefix : '', typeof workspace === 'string' ? workspace : undefined),
+    );
   },
   onOpenProgress: listener => {
     ipcRenderer.on('open-progress', (_event, progress: OpenProgress) => listener(progress));

@@ -496,7 +496,8 @@ AeroSpace lists the bar as a window on the workspace you are on. The hub reads t
 | -- | -- | -------- | ------ |
 | B40 | Have two sessions in one tab (H7a), hover the stack | The cards fan out to the right; the hover holds while the pointer crosses the gaps | not run |
 | B41 | Click the second card | Its terminal gets the focus, on whichever workspace | smoke only |
-| B42 | Hover the Sluis icon, +, the clock, and a tile | Each shows its label: Sluis and ⌃⌘Space, New, the date and battery, the tab's title and detail | smoke only |
+| B42 | Hover the Sluis icon, home, +, the clock, and a tile | Each shows its label: Sluis and ⌃⌘Space, Main, New, the date and battery, the tab's title and detail | smoke only |
+| B43 | On a tab, click home (the house under the Sluis icon), with and without the panel open | You switch to main, the panel closes, and home gets the current look and marker | pass 2026-12-11 (look on main seen live); the click is smoke only |
 
 #### Automated checks for the bar
 

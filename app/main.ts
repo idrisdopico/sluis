@@ -474,8 +474,15 @@ ipcMain.handle('focus-window', async (event, value: unknown): Promise<CliResult>
   return { ok: result.ok, message: result.message };
 });
 
-ipcMain.handle('go-main', async (): Promise<CliResult> => {
+ipcMain.handle('go-main', async (event): Promise<CliResult> => {
+  // From the dock, as with a tile: an open panel would pull you back.
+  if (event.sender === live(bar)?.webContents) panel?.hide();
+  if (smoke) {
+    smokeOpens.push('main');
+    return { ok: true, message: '' };
+  }
   const result = await runCli(['go', '0']);
+  void watchFocus();
   if (result.ok) panel?.hide();
   return { ok: result.ok, message: result.message };
 });

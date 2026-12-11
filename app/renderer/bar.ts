@@ -2,6 +2,7 @@ import type { BarUpdate, SluisBridge } from '../bridge';
 import { clockText, dateText, dockView } from '../bar-model';
 import type { DockKind, DockSession, DockTile, DockView } from '../bar-model';
 import type { Battery } from '../battery';
+import { MAIN_WORKSPACE } from '../../src/domains/workspace/open-plan';
 
 function bridge(): SluisBridge {
   const value: unknown = Reflect.get(window, 'sluis');
@@ -29,6 +30,9 @@ const battery = document.getElementById('battery') as HTMLElement;
 const time = document.getElementById('time') as HTMLElement;
 const today = document.getElementById('today') as HTMLElement;
 const charge = document.getElementById('charge') as HTMLElement;
+const homeItem = document.getElementById('home-item') as HTMLElement;
+const home = document.getElementById('home') as HTMLElement;
+const homeMarker = element('span', 'marker');
 
 let last: BarUpdate | undefined;
 
@@ -159,6 +163,11 @@ function draw(update: BarUpdate): void {
   }
   if (view.more !== undefined) nodes.push(moreNode(view.more));
   tabs.replaceChildren(...nodes);
+  const onMain = update.here === MAIN_WORKSPACE;
+  home.classList.toggle('current', onMain);
+  home.toggleAttribute('aria-current', onMain);
+  if (onMain) homeItem.prepend(homeMarker);
+  else homeMarker.remove();
   battery.replaceChildren(...(update.battery !== undefined ? [batteryNode(update.battery)] : []));
   charge.textContent =
     update.battery === undefined ? '' : `Battery ${update.battery.percent}%${update.battery.charging ? ', charging' : ''}`;
@@ -200,6 +209,7 @@ document.addEventListener('mousemove', event => pointerAt(event.target));
 document.addEventListener('mouseleave', () => pointerAt(null));
 document.getElementById('panel')?.addEventListener('click', () => sluis.showPanel());
 document.getElementById('new')?.addEventListener('click', () => sluis.showPanel());
+home.addEventListener('click', () => void sluis.goMain());
 sluis.onBar(draw);
 window.addEventListener('resize', () => {
   if (last !== undefined) draw(last);

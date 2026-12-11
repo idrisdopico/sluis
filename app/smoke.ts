@@ -178,6 +178,19 @@ async function barClickSwitches({ bar, panel, opens }: SmokeApp): Promise<Check>
   return { ...check, shown: `asked for ${opens().at(-1) ?? 'nothing'} | panel ${shownPanel.isVisible() ? 'still shown' : 'hidden'}` };
 }
 
+// Home goes back to main, and an open panel goes away first, as with a tile.
+async function barGoesHome({ bar, panel, opens }: SmokeApp): Promise<Check> {
+  const check = { name: 'dock, home with the panel open', expected: 'asked for main | panel hidden' };
+  const window = bar();
+  const shownPanel = panel();
+  if (window === undefined || shownPanel === undefined) return { ...check, shown: 'no bar or panel window' };
+  shownPanel.show();
+  await wait(300);
+  await ask(window, `(() => { document.getElementById('home').click(); return ''; })()`);
+  await wait(500);
+  return { ...check, shown: `asked for ${opens().at(-1) ?? 'nothing'} | panel ${shownPanel.isVisible() ? 'still shown' : 'hidden'}` };
+}
+
 // A tab with two terminals is one tile of two cards; a click on a card goes to its terminal.
 async function barStacksSessions({ bar, showBarTabs, opens }: SmokeApp): Promise<Check> {
   const check = { name: 'dock, two sessions in one tab', expected: 'ABC-1 ABC-2 | 2 cards | asked for window 902' };
@@ -204,7 +217,7 @@ async function barStacksSessions({ bar, showBarTabs, opens }: SmokeApp): Promise
 
 // The pointer over the Sluis icon, +, the clock or a tile shows its label, and moving away hides it.
 async function barShowsHovers({ bar }: SmokeApp): Promise<Check> {
-  const check = { name: 'dock, hover labels', expected: 'panel:Sluis new:New status:day tile:ABC-1 | gone after' };
+  const check = { name: 'dock, hover labels', expected: 'panel:Sluis home:Main new:New status:day tile:ABC-1 | gone after' };
   const window = bar();
   if (window === undefined) return { ...check, shown: 'no bar window' };
   const shown = await ask(
@@ -219,6 +232,7 @@ async function barShowsHovers({ bar }: SmokeApp): Promise<Check> {
       };
       const parts = [
         label(document.getElementById('panel'), 'panel'),
+        label(document.getElementById('home'), 'home'),
         label(document.getElementById('new'), 'new'),
         label(document.getElementById('time'), 'status'),
         label(document.querySelector('#tabs .tile[data-ticket="ABC-1"]'), 'tile'),
@@ -256,6 +270,7 @@ export async function smokeApp(target: SmokeApp): Promise<void> {
     await barOverflows(target),
     await barShowsTheNote(target),
     await barClickSwitches(target),
+    await barGoesHome(target),
     await barStacksSessions(target),
     await barShowsHovers(target),
     await barComesBack(target),

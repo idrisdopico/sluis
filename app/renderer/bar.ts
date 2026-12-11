@@ -1,6 +1,6 @@
 import type { BarUpdate, SluisBridge } from '../bridge';
-import { clockText, dateText, dockView } from '../bar-model';
-import type { DockKind, DockSession, DockTile, DockView } from '../bar-model';
+import { calloutShown, calloutsSeen, clockText, dateText, dockView, nextCalloutEnd } from '../bar-model';
+import type { CalloutsSeen, DockKind, DockSession, DockTile, DockView } from '../bar-model';
 import type { Battery } from '../battery';
 import { MAIN_WORKSPACE } from '../../src/domains/workspace/open-plan';
 
@@ -35,6 +35,8 @@ const home = document.getElementById('home') as HTMLElement;
 const homeMarker = element('span', 'marker');
 
 let last: BarUpdate | undefined;
+let seen: CalloutsSeen = new Map();
+let calloutTimer: ReturnType<typeof setTimeout> | undefined;
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text = ''): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -100,7 +102,7 @@ function cardsNode(tile: DockTile): HTMLElement {
   return cards;
 }
 
-function itemNode(tile: DockTile): HTMLElement {
+function itemNode(tile: DockTile, now: number): HTMLElement {
   const stacked = tile.sessions.length > 1;
   const item = element('div', stacked ? 'item hoverable stack' : 'item hoverable');
   item.dataset.ticket = tile.ticket;
@@ -116,7 +118,7 @@ function itemNode(tile: DockTile): HTMLElement {
       }),
     );
   }
-  const fly = textBox(tile.callout ? 'fly show' : 'fly', tile.ticket, tile.title, tile.detail, tile.status);
+  const fly = textBox(tile.callout && calloutShown(seen, tile.ticket, now) ? 'fly show' : 'fly', tile.ticket, tile.title, tile.detail, tile.status);
   fly.addEventListener('click', () => {
     if (!tile.current) void sluis.open(tile.ticket);
   });
@@ -156,11 +158,18 @@ function draw(update: BarUpdate): void {
   // Everything in the dock but the tiles keeps its height, whatever the tiles are.
   const fixed = dock.offsetHeight - tabs.offsetHeight;
   const view = dockView({ tabs: update.tabs, here: update.here, height: window.innerHeight - 2 * EDGE - fixed });
+  const now = Date.now();
+  seen = calloutsSeen(view.tiles, seen, now);
   const nodes: Node[] = [];
   for (const tile of view.tiles) {
     if (tile.groupStart) nodes.push(element('span', 'divider'));
-    nodes.push(itemNode(tile));
+    nodes.push(itemNode(tile, now));
   }
+  clearTimeout(calloutTimer);
+  const end = nextCalloutEnd(seen, now);
+  if (end !== undefined) calloutTimer = setTimeout(() => {
+    if (last !== undefined) draw(last);
+  }, end - now);
   if (view.more !== undefined) nodes.push(moreNode(view.more));
   tabs.replaceChildren(...nodes);
   const onMain = update.here === MAIN_WORKSPACE;

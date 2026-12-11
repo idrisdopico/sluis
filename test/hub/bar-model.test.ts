@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
 
-import { DIVIDER_PX, GAP_PX, TILE_PX, clockText, columnHeight, dateText, dockView, mostUrgent } from '../../app/bar-model';
+import {
+  CALLOUT_MS,
+  DIVIDER_PX,
+  GAP_PX,
+  TILE_PX,
+  calloutShown,
+  calloutsSeen,
+  nextCalloutEnd,
+  clockText, columnHeight,
+  dateText,
+  dockView,
+  mostUrgent,
+} from '../../app/bar-model';
 import type { TabStatus, TabView } from '../../src/domains/status';
 import { taskFrom } from '../../src/domains/task';
 
@@ -153,5 +165,36 @@ describe('clockText', () => {
   it('gives the time in 24 hours', () => {
     expect(clockText(new Date(2026, 11, 10, 14, 32), 'en-GB')).toBe('14:32');
     expect(clockText(new Date(2026, 11, 10, 9, 5), 'en-GB')).toBe('09:05');
+  });
+});
+
+describe('calloutsSeen', () => {
+  const tilesOf = (...tabs: TabView[]) => dockView({ tabs, here: undefined, height: TALL }).tiles;
+  const asking = tilesOf(view('ABC-1', 'waiting'), view('ABC-2', 'working'));
+
+  it('shows a note for a while, then hides it', () => {
+    const seen = calloutsSeen(asking, new Map(), 0);
+    expect(calloutShown(seen, 'ABC-1', CALLOUT_MS - 1)).toBe(true);
+    expect(calloutShown(calloutsSeen(asking, seen, CALLOUT_MS), 'ABC-1', CALLOUT_MS)).toBe(false);
+    expect(calloutShown(seen, 'ABC-2', 0)).toBe(false);
+  });
+
+  it('shows the note again when it changes', () => {
+    const seen = calloutsSeen(asking, new Map(), 0);
+    const changed = tilesOf(view('ABC-1', 'waiting', { detail: 'Claude stopped' }));
+    expect(calloutShown(calloutsSeen(changed, seen, CALLOUT_MS * 2), 'ABC-1', CALLOUT_MS * 2)).toBe(true);
+  });
+
+  it('shows the note again when the tab asks again after a break', () => {
+    const seen = calloutsSeen(asking, new Map(), 0);
+    const settled = calloutsSeen(tilesOf(view('ABC-1', 'working')), seen, 100);
+    const again = calloutsSeen(asking, settled, CALLOUT_MS * 2);
+    expect(calloutShown(again, 'ABC-1', CALLOUT_MS * 2)).toBe(true);
+  });
+
+  it('gives the moment the next shown note ends', () => {
+    const seen = calloutsSeen(asking, new Map(), 1000);
+    expect(nextCalloutEnd(seen, 2000)).toBe(1000 + CALLOUT_MS);
+    expect(nextCalloutEnd(seen, 1000 + CALLOUT_MS)).toBeUndefined();
   });
 });

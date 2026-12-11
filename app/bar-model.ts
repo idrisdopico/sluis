@@ -124,3 +124,30 @@ export function dateText(now: Date, locale?: string): string {
 export function clockText(now: Date, locale?: string): string {
   return new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
 }
+
+export const CALLOUT_MS = 8000;
+
+// When each tab's note first showed. The same note keeps its time; a new one starts again.
+export type CalloutsSeen = ReadonlyMap<string, { note: string; since: number }>;
+
+export function calloutsSeen(tiles: readonly DockTile[], seen: CalloutsSeen, now: number): CalloutsSeen {
+  const next = new Map<string, { note: string; since: number }>();
+  for (const tile of tiles) {
+    if (!tile.callout) continue;
+    const note = `${tile.status}|${tile.detail}`;
+    const before = seen.get(tile.ticket);
+    next.set(tile.ticket, { note, since: before?.note === note ? before.since : now });
+  }
+  return next;
+}
+
+export function calloutShown(seen: CalloutsSeen, ticket: string, now: number): boolean {
+  const entry = seen.get(ticket);
+  return entry !== undefined && now - entry.since < CALLOUT_MS;
+}
+
+// The next moment a shown note goes away, to draw the dock again then.
+export function nextCalloutEnd(seen: CalloutsSeen, now: number): number | undefined {
+  const ends = [...seen.values()].map(entry => entry.since + CALLOUT_MS).filter(end => end > now);
+  return ends.length === 0 ? undefined : Math.min(...ends);
+}

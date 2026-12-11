@@ -507,7 +507,8 @@ AeroSpace lists the bar as a window on the workspace you are on. The hub reads t
     - 30 tabs: all accounted for, "+N" shown, the dock within the window (B20);
     - what a waiting tab asks is in a callout (B17);
     - a tab with two sessions is one tile with two cards, and a click on the second asks for its window (B41);
-    - the pointer over the icon, +, the clock and a tile shows each label, and moving away hides them (B42);
+    - the pointer over the icon, home, +, the clock and a tile shows each label, and moving away hides them (B42);
+    - a click on home asks for main and closes an open panel (B43);
     - a click on a tab asks for that ticket and hides an open panel first (B23, B27);
     - a bar whose window was closed comes back with its tabs (B38).
 - **`pnpm bar:check`**, against the running app and the real AeroSpace. It switches workspaces for about 20 seconds, so run it by hand after a change to the bar:

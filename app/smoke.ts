@@ -215,19 +215,21 @@ async function barStacksSessions({ bar, showBarTabs, opens }: SmokeApp): Promise
   return { ...check, shown: `${shown} | asked for ${opens().at(-1) ?? 'nothing'}` };
 }
 
-// The pointer over the Sluis icon, +, the clock or a tile shows its label, and moving away hides it.
+// The pointer over the Sluis icon, home, +, the clock or a tile shows its label, all starting at one line, and moving away hides them.
 async function barShowsHovers({ bar }: SmokeApp): Promise<Check> {
-  const check = { name: 'dock, hover labels', expected: 'panel:Sluis home:Main new:New status:day tile:ABC-1 | gone after' };
+  const check = { name: 'dock, hover labels', expected: 'panel:Sluis home:Main new:New status:day tile:ABC-1 | lined up | gone after' };
   const window = bar();
   if (window === undefined) return { ...check, shown: 'no bar window' };
   const shown = await ask(
     window,
     `(() => {
+      const lefts = new Set();
       const move = target => target.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
       const label = (target, name) => {
         move(target);
         const fly = target.closest('.hoverable').querySelector(':scope > .fly');
         const text = getComputedStyle(fly).display === 'flex' ? fly.querySelector('.key').textContent : 'hidden';
+        lefts.add(Math.round(fly.getBoundingClientRect().left));
         return name + ':' + (name === 'status' ? (/day/.test(text) ? 'day' : text) : text);
       };
       const parts = [
@@ -239,7 +241,8 @@ async function barShowsHovers({ bar }: SmokeApp): Promise<Check> {
       ];
       move(document.body);
       const open = [...document.querySelectorAll('.fly:not(.show)')].some(fly => getComputedStyle(fly).display === 'flex');
-      return parts.join(' ') + ' | ' + (open ? 'still shown' : 'gone after');
+      const lined = lefts.size === 1 ? 'lined up' : 'labels start at ' + [...lefts].join(',');
+      return parts.join(' ') + ' | ' + lined + ' | ' + (open ? 'still shown' : 'gone after');
     })()`,
   );
   return { ...check, shown };

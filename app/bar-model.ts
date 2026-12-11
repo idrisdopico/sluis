@@ -127,16 +127,19 @@ export function clockText(now: Date, locale?: string): string {
 
 export const CALLOUT_MS = 8000;
 
-// When each tab's note first showed. The same note keeps its time; a new one starts again.
+// When each tab's note first showed. The same note keeps its time for as long as the tab
+// needs you, also while you are on it; a new one starts again. One that starts while you are
+// on its tab counts as seen.
 export type CalloutsSeen = ReadonlyMap<string, { note: string; since: number }>;
 
 export function calloutsSeen(tiles: readonly DockTile[], seen: CalloutsSeen, now: number): CalloutsSeen {
   const next = new Map<string, { note: string; since: number }>();
   for (const tile of tiles) {
-    if (!tile.callout) continue;
+    if (!needsYou(tile.status) || tile.detail === '') continue;
     const note = `${tile.status}|${tile.detail}`;
     const before = seen.get(tile.ticket);
-    next.set(tile.ticket, { note, since: before?.note === note ? before.since : now });
+    const since = before?.note === note ? before.since : tile.current ? now - CALLOUT_MS : now;
+    next.set(tile.ticket, { note, since });
   }
   return next;
 }

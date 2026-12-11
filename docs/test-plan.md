@@ -498,7 +498,7 @@ AeroSpace lists the bar as a window on the workspace you are on. The hub reads t
 | B41 | Click the second card | Its terminal gets the focus, on whichever workspace | smoke only |
 | B42 | Hover the Sluis icon, home, +, the clock, and a tile | Each shows its label: Sluis and ⌃⌘Space, Main, New, the date and battery, the tab's title and detail; every label starts at the same distance from the dock | smoke only; was a bug 2026-12-11: the clock's label started 4 px further left |
 | B43 | On a tab, click home (the house under the Sluis icon), with and without the panel open | You switch to main, the panel closes, and home gets the current look and marker | pass 2026-12-11 (look on main seen live); the click is smoke only |
-| B44 | Let a tab ask for you ("Claude stopped"), wait, then let it ask something else | Its note shows beside the tile for 8 s and goes; a new note shows again for 8 s; hovering the tile shows it any time | not run; the timing is unit tested |
+| B44 | Let a tab ask for you ("Claude stopped"), wait, then let it ask something else | Its note shows beside the tile for 8 s and goes; a new note shows again for 8 s; hovering the tile shows it any time; switching to the tab and away does not bring it back | not run; the timing is unit tested; was a bug 2026-12-11: a switch brought the note back |
 | B45 | Run `app/install.sh` (it runs the smoke test) while you work in another app | Nothing shows, you keep the keyboard, and no window moves | pass 2026-12-11 by sampling the frontmost app during a run (45 of 45 samples stayed in yours); was a bug: the app came forward from the overlay check on; no automated test |
 
 #### Automated checks for the bar

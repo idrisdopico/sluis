@@ -192,6 +192,19 @@ describe('calloutsSeen', () => {
     expect(calloutShown(again, 'ABC-1', CALLOUT_MS * 2)).toBe(true);
   });
 
+  it('does not show a note again after a visit to its tab', () => {
+    const seen = calloutsSeen(asking, new Map(), 0);
+    const onIt = dockView({ tabs: [view('ABC-1', 'waiting')], here: 'ABC-1', height: TALL }).tiles;
+    const visited = calloutsSeen(onIt, seen, CALLOUT_MS + 1);
+    expect(calloutShown(calloutsSeen(asking, visited, CALLOUT_MS + 2), 'ABC-1', CALLOUT_MS + 2)).toBe(false);
+  });
+
+  it('counts a note that starts while you are on its tab as seen', () => {
+    const onIt = dockView({ tabs: [view('ABC-1', 'waiting')], here: 'ABC-1', height: TALL }).tiles;
+    const visited = calloutsSeen(onIt, new Map(), 0);
+    expect(calloutShown(calloutsSeen(asking, visited, 1), 'ABC-1', 1)).toBe(false);
+  });
+
   it('gives the moment the next shown note ends', () => {
     const seen = calloutsSeen(asking, new Map(), 1000);
     expect(nextCalloutEnd(seen, 2000)).toBe(1000 + CALLOUT_MS);

@@ -10,6 +10,7 @@ import { loadHubConfig } from '../src/cli/config';
 import type { TabView } from '../src/domains/status';
 
 import { aerospaceRun, oneAtATime } from './aerospace-calls';
+import type { AerospaceRun } from './aerospace-calls';
 import { watchAsks } from './ask-window';
 import { parseBattery } from './battery';
 import type { Battery } from './battery';
@@ -53,7 +54,9 @@ function loginPath(): string {
 }
 
 const cliEnv = { ...process.env, ELECTRON_RUN_AS_NODE: '1', PATH: loginPath() };
-const aerospace = oneAtATime(aerospaceRun(cliEnv));
+const runAerospace = oneAtATime(aerospaceRun(cliEnv));
+// A smoke run only looks: AeroSpace focuses a window it moves, which would take your keyboard.
+const aerospace: AerospaceRun = args => (smoke && !args[0]?.startsWith('list-') ? Promise.resolve(undefined) : runAerospace(args));
 
 function cliScript(): string {
   return app.isPackaged
@@ -263,7 +266,8 @@ async function showBar(): Promise<void> {
   barMonitor = display.label;
   const window = new BrowserWindow(barWindowOptions(barPlace, path.join(__dirname, 'preload.cjs')));
   window.setAlwaysOnTop(true, 'screen-saver');
-  window.setVisibleOnAllWorkspaces(true);
+  // Sluis has no Dock icon already; changing the process type would bring the app forward.
+  window.setVisibleOnAllWorkspaces(true, { skipTransformProcessType: true });
   // The page says when the pointer is over the dock; elsewhere clicks reach the windows below.
   window.setIgnoreMouseEvents(true, { forward: true });
   bar = window;
@@ -487,6 +491,16 @@ ipcMain.handle('go-main', async (event): Promise<CliResult> => {
   return { ok: result.ok, message: result.message };
 });
 
+function keepOutOfTheWay(window: BrowserWindow): void {
+  window.setOpacity(0);
+  window.setIgnoreMouseEvents(true);
+  window.webContents.setBackgroundThrottling(false);
+  window.show = () => window.showInactive();
+  window.focus = () => undefined;
+  window.setIgnoreMouseEvents = () => undefined;
+  window.setOpacity = () => undefined;
+}
+
 // The smoke test starts the app as it normally runs, next to an installed copy, and plays a
 // fake open into a scratch folder instead of the real one.
 const smoke = process.env.SLUIS_SMOKE === 'overlay';
@@ -505,6 +519,9 @@ if (!smoke && !app.requestSingleInstanceLock()) {
     quitting = true;
   });
   app.on('will-quit', () => globalShortcut.unregisterAll());
+  // The smoke run checks the real pages without getting in your way: its windows are
+  // see-through, let clicks pass and never take the focus.
+  if (smoke) app.on('browser-window-created', (_event, window) => keepOutOfTheWay(window));
 
   void app.whenReady().then(() => {
     tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'trayTemplate.png')), TRAY_GUID);

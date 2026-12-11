@@ -35,7 +35,7 @@ function createOverlay(): BrowserWindow {
   const window = new BrowserWindow(overlayWindowOptions(bounds, path.join(__dirname, 'preload.cjs')));
   // Above the windows that open behind it, and never taking their focus or clicks.
   window.setAlwaysOnTop(true, 'screen-saver');
-  window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
   window.setIgnoreMouseEvents(true);
   return window;
 }

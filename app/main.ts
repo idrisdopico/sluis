@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { BrowserWindow, Menu, Notification, Tray, app, dialog, globalShortcut, ipcMain, nativeImage, screen } from 'electron';
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, screen, systemPreferences, Tray } from 'electron';
 import type { Rectangle } from 'electron';
 
 import { loadHubConfig } from '../src/cli/config';
@@ -16,6 +16,7 @@ import { parseBattery } from './battery';
 import type { Battery } from './battery';
 import { loadBarShown, saveBarShown } from './bar-setting';
 import { barWindowOptions, dockBounds } from './bar-window';
+import { moveFrontWindow, readFrontWindow } from './front-window';
 import { tabsToClose } from './close-after-move';
 import type { Moved } from './close-after-move';
 import { live } from './live-window';
@@ -28,6 +29,7 @@ import { smokeApp } from './smoke';
 import { TRAY_GUID } from './tray-options';
 import { needsYou, newlyNeedingYou, trayTitle } from './tray-title';
 import { VISIBLE_ARGS, focusedOf, parseVisible, shownOn } from './visible-workspaces';
+import { nudged } from './window-nudge';
 
 const SHORTCUT = 'Control+Command+Space';
 const SHORTCUT_LABEL = '⌃⌘Space';
@@ -208,6 +210,33 @@ async function watchFocus(): Promise<void> {
   if (next !== focused) {
     focused = next;
     updateTray();
+  }
+  void nudgeFocused();
+}
+
+// Like the macOS Dock, the dock keeps windows out from under it: a window that is focused or
+// opens there moves to just right of it. Only the focused one, once each time the focus moves.
+let focusedWindow: string | undefined;
+let nudging = false;
+let askedAccess = false;
+
+async function nudgeFocused(): Promise<void> {
+  if (smoke || nudging || bar === undefined) return;
+  nudging = true;
+  try {
+    const id = (await aerospace(['list-windows', '--focused', '--format', '%{window-id}']))?.trim();
+    if (id === undefined || id === '' || id === focusedWindow) return;
+    focusedWindow = id;
+    // Asks macOS for Accessibility once; until it is given, nothing moves.
+    const trusted = systemPreferences.isTrustedAccessibilityClient(!askedAccess);
+    askedAccess = true;
+    if (!trusted) return;
+    const front = await readFrontWindow();
+    if (front === undefined || front.fullScreen || front.pid === process.pid) return;
+    const frame = nudged(front, screen.getPrimaryDisplay());
+    if (frame !== undefined) await moveFrontWindow(front.pid, frame);
+  } finally {
+    nudging = false;
   }
 }
 

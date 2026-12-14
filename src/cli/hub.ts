@@ -494,14 +494,13 @@ function startTab(hub: Hub, { ticket, title, url, plan, idea, free }: NewTab, re
       : free !== undefined && free.text !== ''
         ? free.text
         : undefined;
-  const runsAgent = prompt !== undefined || free !== undefined;
+  // Every tab gets an agent with its context, also a ticket that is through its flow: you open
+  // one again for a reason (review comments, a rebase, a failing check).
   const agentLabel = plan.askToReopen
     ? `${agentName(hub)} asks whether to reopen ${ticket}`
     : prompt !== undefined
       ? `${agentName(hub)}: ${prompt}`
-      : runsAgent
-        ? `${agentName(hub)}, waiting for you`
-        : 'Terminal only: nothing left for an agent to do';
+      : `${agentName(hub)}, waiting for you`;
 
   report({ id: 'agent', label: agentLabel, state: 'active' });
   const [terminalId] = openOnWorkspace(hub, hub.terminal.appName, plan.workspace, () =>
@@ -509,7 +508,7 @@ function startTab(hub: Hub, { ticket, title, url, plan, idea, free }: NewTab, re
       dir: plan.dir,
       title: `${ticket} ${oneLine(title)}`,
       command:
-        prompt !== undefined ? `${hub.config.agentCommand} ${shellQuote(prompt)}` : runsAgent ? hub.config.agentCommand : 'clear',
+        prompt !== undefined ? `${hub.config.agentCommand} ${shellQuote(prompt)}` : hub.config.agentCommand,
       env: { SLUIS_TICKET: ticket, SLUIS_CONTEXT: contextFile },
     }),
   );
@@ -526,21 +525,15 @@ function startTab(hub: Hub, { ticket, title, url, plan, idea, free }: NewTab, re
   }
   hub.tabs.save({ ...tab, ...(terminalId !== undefined ? { terminalId } : {}), ...(browserId !== undefined ? { browserId } : {}) });
 
-  report(
-    runsAgent
-      ? {
-          id: 'session',
-          label: `Handing the context to ${agentName(hub)}`,
-          state: 'active',
-          waitFor: sessionMarker(hub, ticket),
-        }
-      : { id: 'session', label: 'No agent session to hand the context to', state: 'skipped' },
-  );
+  report({
+    id: 'session',
+    label: `Handing the context to ${agentName(hub)}`,
+    state: 'active',
+    waitFor: sessionMarker(hub, ticket),
+  });
 
   if (prompt !== undefined) return `Opened ${ticket} on workspace ${plan.workspace}, started: ${prompt}`;
-  return runsAgent
-    ? `Opened ${ticket} on workspace ${plan.workspace}, ${agentName(hub)} is waiting for you.`
-    : `Opened ${ticket} on workspace ${plan.workspace}; nothing left for an agent to do.`;
+  return `Opened ${ticket} on workspace ${plan.workspace}, ${agentName(hub)} is waiting for you.`;
 }
 
 const isSessionNumber = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 2;

@@ -264,6 +264,14 @@ describe('openTab', () => {
     expect(calls.terminals[0]?.command).toBe("agent --model opus '/start-plan ABC-1'");
   });
 
+  it('starts the agent with the tab context for a ticket that is through its flow', () => {
+    const { hub, calls } = fakeHub('ready', true);
+
+    expect(openTab(hub, 'ABC-1')).toBe('Opened ABC-1 on workspace ABC-1, Agent is waiting for you.');
+    expect(calls.terminals[0]?.command).toBe('agent --model opus');
+    expect(calls.terminals[0]?.env?.SLUIS_CONTEXT).toMatch(/ABC-1\.md$/);
+  });
+
   it('switches to an open tab without opening anything or asking the tracker again', () => {
     openTab(fakeHub('building', true).hub, 'ABC-1');
     const { hub, calls } = fakeHub('building', true, false, { focusedWorkspace: 'main' });

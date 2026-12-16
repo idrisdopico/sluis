@@ -19,6 +19,7 @@ import {
   openTab,
   openTabWithProgress,
   progressFile,
+  recordResumeId,
   recordSessionEvent,
   sessionContext,
 } from '../../src/cli/hub';
@@ -344,6 +345,64 @@ describe('openTab', () => {
 
     hub.windows.focusedWorkspace = () => 'main';
     expect(listTabs(hub)[0]?.current).toBe(false);
+  });
+});
+
+describe('restoring a tab whose windows are gone', () => {
+  const context = (ticket: string) => path.join(stateDir, 'context', `${ticket}.md`);
+  const ID_1 = 'a1b2c3d4-0000-4000-8000-000000000001';
+  const ID_2 = 'a1b2c3d4-0000-4000-8000-000000000002';
+
+  it('resumes the agent\'s conversation and keeps the tab\'s place and colour', () => {
+    const { hub, calls } = fakeHub('building', true);
+    openTab(hub, 'ABC-1');
+    openTab(hub, 'ABC-2');
+    const before = hub.tabs.list().find(tab => tab.ticket === 'ABC-1');
+    recordResumeId(hub, context('ABC-1'), ID_1);
+    machine.windows = [];
+
+    expect(openTab(hub, 'ABC-1')).toBe('Restored ABC-1 on workspace ABC-1, back in your conversation.');
+    expect(calls.terminals.at(-1)?.command).toBe(`agent --model opus --resume ${ID_1}`);
+    const after = hub.tabs.list().find(tab => tab.ticket === 'ABC-1');
+    expect([after?.openedAt, after?.color]).toEqual([before?.openedAt, before?.color]);
+    expect(listTabs(hub).map(v => v.task.ticket)).toEqual(['ABC-1', 'ABC-2']);
+  });
+
+  it('resumes every session of the tab in its own terminal', () => {
+    const { hub, calls } = fakeHub('building', true);
+    openTab(hub, 'ABC-1');
+    addSession(hub, 'ABC-1');
+    recordResumeId(hub, context('ABC-1'), ID_1);
+    recordResumeId(hub, context('ABC-1'), ID_2, 2);
+    machine.windows = [];
+
+    openTab(hub, 'ABC-1');
+    expect(calls.terminals.slice(-2).map(launch => [launch.command, launch.env.SLUIS_SESSION])).toEqual([
+      [`agent --model opus --resume ${ID_1}`, undefined],
+      [`agent --model opus --resume ${ID_2}`, '2'],
+    ]);
+    expect(hub.tabs.list()[0]?.sessions?.map(session => session.number)).toEqual([2]);
+  });
+
+  it('starts a fresh agent with the tab context when no conversation was saved', () => {
+    const { hub, calls } = fakeHub('building', true);
+    openTab(hub, 'ABC-1');
+    const color = hub.tabs.list()[0]?.color;
+    machine.windows = [];
+
+    openTab(hub, 'ABC-1');
+    expect(calls.terminals.at(-1)?.command).toBe(calls.terminals[0]?.command);
+    expect(hub.tabs.list()[0]?.color).toBe(color);
+  });
+
+  it('never puts an id that could run a command into the command line', () => {
+    const { hub, calls } = fakeHub('building', true);
+    openTab(hub, 'ABC-1');
+    recordResumeId(hub, context('ABC-1'), 'x; rm -rf ~');
+    machine.windows = [];
+
+    openTab(hub, 'ABC-1');
+    expect(calls.terminals.at(-1)?.command).not.toContain('--resume');
   });
 });
 

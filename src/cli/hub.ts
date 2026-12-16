@@ -161,6 +161,28 @@ function sessionFile(hub: Hub, ticket: string, number = 1): string {
   return path.join(hub.config.stateDir, 'sessions', number === 1 ? `${ticket}.json` : `${ticket}.${number}.json`);
 }
 
+// The agent's own session id, so a tab whose terminal is gone can resume the same conversation.
+// It goes into a command line, so only an id of letters, digits and dashes is kept.
+const RESUME_ID = /^[A-Za-z0-9-]{8,64}$/;
+
+function resumeFile(hub: Hub, ticket: string, number = 1): string {
+  return sessionFile(hub, ticket, number).replace(/\.json$/, '.resume');
+}
+
+export function recordResumeId(hub: Hub, contextFile: string, id: unknown, number = 1): void {
+  if (typeof id !== 'string' || !RESUME_ID.test(id)) return;
+  const context = contextTicket(hub, contextFile);
+  if (context === undefined) return;
+  const file = resumeFile(hub, tabTicket(hub, context), number);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${id}\n`);
+}
+
+function readResumeId(hub: Hub, ticket: string, number = 1): string | undefined {
+  const id = readIfPresent(resumeFile(hub, ticket, number))?.trim();
+  return id !== undefined && RESUME_ID.test(id) ? id : undefined;
+}
+
 // Written by the agent's Stop, Notification and UserPromptSubmit hooks in a tab.
 export type SessionEventDetails = { message?: string };
 
@@ -337,16 +359,33 @@ function forgetTab(hub: Hub, ticket: string): void {
   hub.tabs.remove(ticket);
   for (const number of [1, ...(tab?.sessions ?? []).map(session => session.number)]) {
     fs.rmSync(sessionFile(hub, ticket, number), { force: true });
+    fs.rmSync(resumeFile(hub, ticket, number), { force: true });
   }
+}
+
+function isLive(hub: Hub, tab: StoredTab): boolean {
+  return gatherWindows(hub, tab) > 0 || hub.windows.windowCount(tab.workspace) > 0;
 }
 
 function liveTab(hub: Hub, ticket: string): StoredTab | undefined {
   const tab = hub.tabs.list().find(stored => stored.ticket === ticket);
   if (tab === undefined) return undefined;
-  const gathered = gatherWindows(hub, tab);
-  if (gathered > 0 || hub.windows.windowCount(tab.workspace) > 0) return tab;
+  if (isLive(hub, tab)) return tab;
   forgetTab(hub, ticket);
   return undefined;
+}
+
+// A tab whose windows are gone (a restart, a closed terminal) comes back as it was: its place,
+// its colour, and each agent's own conversation where the agent told us its id.
+type Restore = { openedAt: string; color?: number; resumeId?: string; sessions: { number: number; resumeId: string }[] };
+
+function restoreOf(hub: Hub, tab: StoredTab): Restore {
+  const resumeId = readResumeId(hub, tab.ticket);
+  const sessions = (tab.sessions ?? []).flatMap(({ number }) => {
+    const id = isSessionNumber(number) ? readResumeId(hub, tab.ticket, number) : undefined;
+    return id !== undefined ? [{ number, resumeId: id }] : [];
+  });
+  return { openedAt: tab.openedAt, ...(tab.color !== undefined ? { color: tab.color } : {}), ...(resumeId !== undefined ? { resumeId } : {}), sessions };
 }
 
 export function openTab(
@@ -357,21 +396,23 @@ export function openTab(
 ): string {
   if (!isTicketKey(ticket)) throw new Error(`'${ticket}' is not a ticket key.`);
 
-  const existing = liveTab(hub, ticket);
-  if (existing !== undefined) {
-    switchToWorkspace(hub, existing.workspace);
+  const stored = hub.tabs.list().find(tab => tab.ticket === ticket);
+  if (stored !== undefined && isLive(hub, stored)) {
+    switchToWorkspace(hub, stored.workspace);
     return `Switched to ${ticket}.`;
   }
+  const restore = stored !== undefined ? restoreOf(hub, stored) : undefined;
+  if (stored !== undefined) forgetTab(hub, ticket);
   const unlock = lockOpen(hub, ticket);
   try {
     onStart();
-    return openNewTab(hub, ticket, report);
+    return openNewTab(hub, ticket, report, { kind: 'tracker', ...(restore !== undefined ? { restore } : {}) });
   } finally {
     unlock();
   }
 }
 
-type Source = { kind: 'tracker' } | { kind: 'idea'; text: string } | { kind: 'session'; text: string };
+type Source = { kind: 'tracker'; restore?: Restore } | { kind: 'idea'; text: string } | { kind: 'session'; text: string };
 
 const SOURCE_LABEL: Record<Source['kind'], (ticket: string) => string> = {
   tracker: ticket => `Looking up ${ticket} in the tracker`,
@@ -400,7 +441,8 @@ function openNewTab(hub: Hub, ticket: string, report: (step: OpenStep) => void, 
   report({ id: 'workspace', label: `Workspace ${plan.workspace}`, state: 'done' });
 
   try {
-    return startTab(hub, { ticket, title: info.title, url: info.url, plan, ...start }, report);
+    const restore = source.kind === 'tracker' ? source.restore : undefined;
+    return startTab(hub, { ticket, title: info.title, url: info.url, plan, ...start, ...(restore !== undefined ? { restore } : {}) }, report);
   } catch (error) {
     // Leave no windows behind without a tab: a retry would start a second agent next to them.
     // Windows that were on the workspace before this open are not ours to close.
@@ -469,14 +511,20 @@ type NewTab = {
   plan: OpenPlan;
   idea?: string;
   free?: { text: string };
+  restore?: Restore;
 };
+
+function agentCommand(hub: Hub, prompt: string | undefined, resumeId: string | undefined): string {
+  if (resumeId !== undefined) return `${hub.config.agentCommand} --resume ${resumeId}`;
+  return prompt !== undefined ? `${hub.config.agentCommand} ${shellQuote(prompt)}` : hub.config.agentCommand;
+}
 
 // A new tab takes a colour no open tab shows, those without a saved one included.
 function freeColorFor(hub: Hub): number {
   return freeColor(withColors(hub.tabs.list()).map(tab => tab.color));
 }
 
-function startTab(hub: Hub, { ticket, title, url, plan, idea, free }: NewTab, report: (step: OpenStep) => void): string {
+function startTab(hub: Hub, { ticket, title, url, plan, idea, free, restore }: NewTab, report: (step: OpenStep) => void): string {
 
   const tab: StoredTab = {
     ticket,
@@ -484,8 +532,8 @@ function startTab(hub: Hub, { ticket, title, url, plan, idea, free }: NewTab, re
     url,
     workspace: plan.workspace,
     dir: plan.dir,
-    openedAt: new Date().toISOString(),
-    color: freeColorFor(hub),
+    openedAt: restore?.openedAt ?? new Date().toISOString(),
+    color: restore?.color ?? freeColorFor(hub),
     ...(idea !== undefined ? { idea } : {}),
     ...(free !== undefined ? { free: true as const } : {}),
   };
@@ -493,7 +541,10 @@ function startTab(hub: Hub, { ticket, title, url, plan, idea, free }: NewTab, re
   const contextFile = writeContext(hub, tab);
   report({ id: 'context', label: 'Tab context written', state: 'done' });
 
-  const prompt = plan.askToReopen
+  const resumeId = restore?.resumeId;
+  const prompt = resumeId !== undefined
+    ? undefined
+    : plan.askToReopen
     ? reopenPrompt(hub, ticket)
     : plan.agentStage !== undefined
       ? hub.flow.startCommand(plan.agentStage, idea ?? ticket)
@@ -502,7 +553,9 @@ function startTab(hub: Hub, { ticket, title, url, plan, idea, free }: NewTab, re
         : undefined;
   // Every tab gets an agent with its context, also a ticket that is through its flow: you open
   // one again for a reason (review comments, a rebase, a failing check).
-  const agentLabel = plan.askToReopen
+  const agentLabel = resumeId !== undefined
+    ? `${agentName(hub)}, back in your conversation`
+    : plan.askToReopen
     ? `${agentName(hub)} asks whether to reopen ${ticket}`
     : prompt !== undefined
       ? `${agentName(hub)}: ${prompt}`
@@ -513,8 +566,7 @@ function startTab(hub: Hub, { ticket, title, url, plan, idea, free }: NewTab, re
     hub.terminal.openWindow({
       dir: plan.dir,
       title: `${ticket} ${oneLine(title)}`,
-      command:
-        prompt !== undefined ? `${hub.config.agentCommand} ${shellQuote(prompt)}` : hub.config.agentCommand,
+      command: agentCommand(hub, prompt, resumeId),
       env: { SLUIS_TICKET: ticket, SLUIS_CONTEXT: contextFile },
     }),
   );
@@ -529,7 +581,23 @@ function startTab(hub: Hub, { ticket, title, url, plan, idea, free }: NewTab, re
   } else {
     report({ id: 'browser', label: 'No ticket page to open', state: 'skipped' });
   }
-  hub.tabs.save({ ...tab, ...(terminalId !== undefined ? { terminalId } : {}), ...(browserId !== undefined ? { browserId } : {}) });
+  const sessions = (restore?.sessions ?? []).flatMap(({ number, resumeId: id }) => {
+    const [windowId] = openOnWorkspace(hub, hub.terminal.appName, plan.workspace, () =>
+      hub.terminal.openWindow({
+        dir: plan.dir,
+        title: `${ticket} ${oneLine(title)}`,
+        command: agentCommand(hub, undefined, id),
+        env: { SLUIS_TICKET: ticket, SLUIS_CONTEXT: contextFile, SLUIS_SESSION: String(number) },
+      }),
+    );
+    return windowId !== undefined ? [{ number, terminalId: windowId }] : [];
+  });
+  hub.tabs.save({
+    ...tab,
+    ...(terminalId !== undefined ? { terminalId } : {}),
+    ...(browserId !== undefined ? { browserId } : {}),
+    ...(sessions.length > 0 ? { sessions } : {}),
+  });
 
   report({
     id: 'session',
@@ -538,6 +606,7 @@ function startTab(hub: Hub, { ticket, title, url, plan, idea, free }: NewTab, re
     waitFor: sessionMarker(hub, ticket),
   });
 
+  if (resumeId !== undefined) return `Restored ${ticket} on workspace ${plan.workspace}, back in your conversation.`;
   if (prompt !== undefined) return `Opened ${ticket} on workspace ${plan.workspace}, started: ${prompt}`;
   return `Opened ${ticket} on workspace ${plan.workspace}, ${agentName(hub)} is waiting for you.`;
 }

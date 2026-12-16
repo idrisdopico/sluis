@@ -21,6 +21,7 @@ import {
   openSessionWithProgress,
   openTabWithProgress,
   recordSessionEvent,
+  recordResumeId,
   sessionContext,
   sessionMarker,
 } from './hub';
@@ -102,7 +103,14 @@ function printSessionContext(): number {
   const context = sessionContext(createHub(loadHubConfig()), file);
   if (context === undefined) return 0;
   const ticket = path.basename(file, '.md');
-  fs.writeFileSync(sessionMarker(createHub(loadHubConfig()), ticket), new Date().toISOString());
+  const hub = createHub(loadHubConfig());
+  fs.writeFileSync(sessionMarker(hub, ticket), new Date().toISOString());
+  try {
+    const input: unknown = JSON.parse(fs.readFileSync(0, 'utf8') || '{}');
+    recordResumeId(hub, file, typeof input === 'object' && input !== null ? Reflect.get(input, 'session_id') : undefined, sessionNumber(process.env.SLUIS_SESSION));
+  } catch {
+    // Without the id the tab still works; it only cannot resume this conversation later.
+  }
   console.log(
     JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: context } }),
   );
@@ -132,6 +140,7 @@ function sessionEvent(event: string | undefined): number {
     const hub = createHub(loadHubConfig());
     // A background agent's tool run counts too: the ticket is worked on after the main agent stopped.
     recordSessionEvent(hub, file, event, typeof message === 'string' ? { message } : {}, sessionNumber(process.env.SLUIS_SESSION));
+    recordResumeId(hub, file, field('session_id'), sessionNumber(process.env.SLUIS_SESSION));
     const created = event === 'working' ? createdByTool(hub, field('tool_input'), field('tool_response')) : undefined;
     if (created !== undefined) adoptTicket(hub, file, created);
   } catch {

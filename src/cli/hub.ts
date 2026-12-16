@@ -93,9 +93,9 @@ export function markingOwnFocus(windows: WindowManager, file: string): WindowMan
 
 const OWN_FOCUS_MS = 2000;
 
-// You clicked the browser in the Dock (or ⌘-Tabbed to it) on one workspace, and macOS took you to
-// its window on another. Its window comes to you instead: one already on your workspace if there
-// is one, else the one that took focus. A ticket's page goes home again when you switch to it.
+// The browser took you to its window on another workspace: a link clicked in the terminal opened
+// there, or you clicked it in the Dock. That window comes to you, since it shows what you opened.
+// A ticket's page goes home again when you switch to that tab.
 export function followBrowser(hub: Hub, from: string | undefined, to: string | undefined, now = Date.now()): string {
   if (from === undefined || to === undefined || from === '' || from === to) return 'Nothing to follow.';
   const marked = Number(readIfPresent(ownFocusFile(hub.config.stateDir)) ?? 0);
@@ -103,11 +103,6 @@ export function followBrowser(hub: Hub, from: string | undefined, to: string | u
   const windows = hub.windows.windows();
   const focused = windows.find(window => window.id === hub.windows.focusedWindow());
   if (focused?.app !== hub.config.browserApp || focused.workspace !== to) return 'Not the browser.';
-  const here = windows.find(window => window.app === hub.config.browserApp && window.workspace === from);
-  if (here !== undefined) {
-    hub.windows.focusWindow(here.id);
-    return `Back on ${from}, in its own ${hub.config.browserApp} window.`;
-  }
   hub.windows.moveWindow(focused.id, from);
   hub.windows.focusWindow(focused.id);
   return `Moved the ${hub.config.browserApp} window to ${from}.`;

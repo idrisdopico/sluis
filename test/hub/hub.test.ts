@@ -419,11 +419,11 @@ describe('followBrowser', () => {
     expect([machine.windows.find(w => w.id === 'b-9')?.workspace, machine.focusedWorkspace]).toEqual(['ABC-1', 'ABC-1']);
   });
 
-  it('goes back to a browser window already on your workspace, and moves none', () => {
-    const { hub, calls } = fakeHub('building', true, false, { windows: [win('b-9', 'ABC-2'), win('b-1', 'ABC-1')], focusedWorkspace: 'ABC-2', focusedWindow: 'b-9' });
+  it('brings the window with the opened link even when your workspace has a browser window', () => {
+    const { hub } = fakeHub('building', true, false, { windows: [win('b-9', 'ABC-2'), win('b-1', 'ABC-1')], focusedWorkspace: 'ABC-2', focusedWindow: 'b-9' });
 
-    expect(followBrowser(hub, 'ABC-1', 'ABC-2', NOW)).toBe('Back on ABC-1, in its own Browser window.');
-    expect([calls.moved, machine.focusedWindow]).toEqual([[], 'b-1']);
+    expect(followBrowser(hub, 'ABC-1', 'ABC-2', NOW)).toBe('Moved the Browser window to ABC-1.');
+    expect([machine.windows.find(w => w.id === 'b-9')?.workspace, machine.focusedWindow]).toEqual(['ABC-1', 'b-9']);
   });
 
   it('leaves a switch alone that Sluis made itself', () => {

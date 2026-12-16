@@ -67,7 +67,7 @@ function label(kind: DockKind, ticket: string): string {
 }
 
 const SHORT_CHARS = 4;
-const SKIPPED = new Set(['add', 'fix', 'update', 'create', 'remove', 'make', 'show', 'use', 'the', 'and', 'for']);
+const SKIPPED = new Set(['game', 'games', 'add', 'fix', 'update', 'create', 'remove', 'make', 'show', 'use', 'the', 'and', 'for']);
 
 // The first word of the title that says something: not a [TAG], the project's own name, a
 // short word or a verb most titles start with.

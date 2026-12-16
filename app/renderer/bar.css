@@ -446,19 +446,8 @@ svg {
   --task: var(--task-7);
 }
 
-/* The stripe tells tasks apart; the fill and the dot stay for status. */
-.tile[data-color]::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 7px;
-  bottom: 7px;
-  width: 3px;
-  border-radius: 0 2px 2px 0;
-  background: var(--task);
-}
-
-/* On a waiting or failed fill a coloured word would clash: it stays white there. */
+/* The word tells tasks apart; the fill and the dot stay for status. On a waiting or failed
+   fill a coloured word would clash, so it stays white there. */
 .tile[data-color]:not([data-status='waiting']):not([data-status='failed']) .short {
   color: var(--task);
   opacity: 1;

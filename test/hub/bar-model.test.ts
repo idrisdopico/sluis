@@ -35,6 +35,8 @@ describe('shortName', () => {
     expect(shortName('[WEB] Games e2e display ads', 'GAMES-2857')).toBe('e2e');
     expect(shortName('Add the Puzzelfit promo block', 'GAMES-2826')).toBe('puzz');
     expect(shortName('Fix fullscreen on iOS', 'GAMES-2413')).toBe('full');
+    expect(shortName('Game play page', 'GAMES-2897')).toBe('play');
+    expect(shortName('Games e2e', 'ENTERTAIN-1')).toBe('e2e');
   });
 
   it('is empty when the title has nothing left', () => {

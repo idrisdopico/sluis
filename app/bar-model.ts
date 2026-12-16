@@ -19,6 +19,8 @@ export type DockTile = {
   ticket: string;
   // What the tile shows: a ticket's number; ideas and sessions show an icon instead.
   label: string;
+  // A word from the title under the number, to tell tickets apart without a hover.
+  short: string;
   status: TabStatus;
   current: boolean;
   // A line above it: the first tile of another kind (tickets, ideas, sessions).
@@ -62,6 +64,21 @@ function label(kind: DockKind, ticket: string): string {
   return kind === 'ticket' ? (/-(\d+)$/.exec(ticket)?.[1] ?? ticket) : '';
 }
 
+const SHORT_CHARS = 4;
+const SKIPPED = new Set(['add', 'fix', 'update', 'create', 'remove', 'make', 'show', 'use', 'the', 'and', 'for']);
+
+// The first word of the title that says something: not a [TAG], the project's own name, a
+// short word or a verb most titles start with.
+export function shortName(title: string, ticket: string): string {
+  const project = ticket.split('-')[0]?.toLowerCase();
+  const words = title
+    .replace(/\[[^\]]*\]/g, ' ')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/);
+  const word = words.find(candidate => candidate.length >= 3 && candidate !== project && !SKIPPED.has(candidate));
+  return (word ?? '').slice(0, SHORT_CHARS);
+}
+
 function stackDetail(sessions: readonly DockSession[]): string {
   const asking = sessions.filter(session => needsYou(session.status)).length;
   return `${sessions.length} sessions${asking > 0 ? ` · ${asking} need${asking === 1 ? 's' : ''} you` : ''}`;
@@ -81,6 +98,7 @@ function tileOf(tab: TabView, here: string | undefined): Tile {
     kind,
     ticket: tab.task.ticket,
     label: label(kind, tab.task.ticket),
+    short: kind === 'ticket' ? shortName(tab.title, tab.task.ticket) : '',
     status: tab.status,
     current,
     title: tab.title,

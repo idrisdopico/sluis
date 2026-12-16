@@ -51,8 +51,13 @@ function svgNode(tag: string, attributes: Record<string, string>): SVGElement {
   return node;
 }
 
-function face(kind: DockKind, label: string): Node {
-  if (kind === 'ticket') return document.createTextNode(label);
+function face(kind: DockKind, label: string, short: string): Node {
+  if (kind === 'ticket') {
+    const text = element('span', 'face');
+    text.append(document.createTextNode(label));
+    if (short !== '') text.append(element('span', 'short', short));
+    return text;
+  }
   const icon = svgNode('svg', { width: '15', height: '15', viewBox: '0 0 20 20', 'aria-hidden': 'true' });
   icon.append(svgNode('path', { d: ICONS[kind] }));
   return icon;
@@ -60,14 +65,14 @@ function face(kind: DockKind, label: string): Node {
 
 type Face = { ticket: string; status: string; detail: string; current: boolean; name: string };
 
-function tileButton(kind: DockKind, label: string, look: Face, onClick: () => void): HTMLButtonElement {
+function tileButton(kind: DockKind, label: string, short: string, look: Face, onClick: () => void): HTMLButtonElement {
   const button = element('button', look.current ? 'tile current' : 'tile');
   button.type = 'button';
   button.dataset.ticket = look.ticket;
   button.dataset.status = look.status;
   button.setAttribute('aria-label', `${look.name}, ${look.detail}`);
   if (look.current) button.setAttribute('aria-current', 'true');
-  button.append(face(kind, label), element('span', 'dot'));
+  button.append(face(kind, label, short), element('span', 'dot'));
   button.addEventListener('click', onClick);
   return button;
 }
@@ -94,7 +99,7 @@ function cardsNode(tile: DockTile): HTMLElement {
     const card = element('div', 'card');
     const name = `${session.ticket} session ${session.number}`;
     card.append(
-      tileButton(tile.kind, tile.label, { ...session, current: false, name }, () => pickSession(session)),
+      tileButton(tile.kind, tile.label, tile.short, { ...session, current: false, name }, () => pickSession(session)),
       textBox('tip', session.ticket, `Session ${session.number}`, session.detail, session.status),
     );
     cards.append(card);
@@ -113,7 +118,7 @@ function itemNode(tile: DockTile, now: number): HTMLElement {
     item.append(bridgeNode, cardsNode(tile));
   } else {
     item.append(
-      tileButton(tile.kind, tile.label, { ...tile, name: tile.ticket }, () => {
+      tileButton(tile.kind, tile.label, tile.short, { ...tile, name: tile.ticket }, () => {
         if (!tile.current) void sluis.open(tile.ticket);
       }),
     );

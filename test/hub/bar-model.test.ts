@@ -12,6 +12,7 @@ import {
   dateText,
   dockView,
   mostUrgent,
+  shortName,
 } from '../../app/bar-model';
 import type { TabStatus, TabView } from '../../src/domains/status';
 import { taskFrom } from '../../src/domains/task';
@@ -29,7 +30,27 @@ const view = (ticket: string, status: TabStatus, extra: Partial<TabView> = {}): 
 
 const TALL = 2000;
 
+describe('shortName', () => {
+  it('takes the first word that says something, cut to four letters', () => {
+    expect(shortName('[WEB] Games e2e display ads', 'GAMES-2857')).toBe('e2e');
+    expect(shortName('Add the Puzzelfit promo block', 'GAMES-2826')).toBe('puzz');
+    expect(shortName('Fix fullscreen on iOS', 'GAMES-2413')).toBe('full');
+  });
+
+  it('is empty when the title has nothing left', () => {
+    expect(shortName('[WEB] Games', 'GAMES-1')).toBe('');
+  });
+});
+
 describe('dockView', () => {
+  it('puts a word from the title under a ticket, not under an idea or a session', () => {
+    const tabs = [
+      view('GAMES-2857', 'working', { title: 'Games e2e display ads' }),
+      view('NEW-1', 'working', { draft: 'idea', title: 'Dark mode' }),
+    ];
+    expect(dockView({ tabs, here: 'main', height: TALL }).tiles.map(tile => tile.short)).toEqual(['e2e', '']);
+  });
+
   it('shows every tab in the given order, a ticket by its number', () => {
     const { tiles, more } = dockView({ tabs: [view('ABC-1', 'working'), view('ABC-23', 'done')], here: 'ABC-1', height: TALL });
     expect(tiles.map(tile => [tile.ticket, tile.label, tile.current, tile.title])).toEqual([

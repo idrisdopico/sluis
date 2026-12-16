@@ -9,7 +9,7 @@ import { createGitRepository } from '../adapters/repository/git';
 import { createFileTabStore } from '../adapters/tabs/file';
 import { createIterm, shellQuote } from '../adapters/terminal/iterm';
 import { createAerospace } from '../adapters/windows/aerospace';
-import { closeWarnings, statusOf, viewTabs } from '../domains/status';
+import { closeWarnings, freeColor, statusOf, viewTabs, withColors } from '../domains/status';
 import type { AgentSession, ExtraSession, TabView } from '../domains/status';
 import { taskFrom } from '../domains/task';
 import { MAIN_WORKSPACE, OPEN_STEPS, isTicketKey, planOpen } from '../domains/workspace';
@@ -471,6 +471,11 @@ type NewTab = {
   free?: { text: string };
 };
 
+// A new tab takes a colour no open tab shows, those without a saved one included.
+function freeColorFor(hub: Hub): number {
+  return freeColor(withColors(hub.tabs.list()).map(tab => tab.color));
+}
+
 function startTab(hub: Hub, { ticket, title, url, plan, idea, free }: NewTab, report: (step: OpenStep) => void): string {
 
   const tab: StoredTab = {
@@ -480,6 +485,7 @@ function startTab(hub: Hub, { ticket, title, url, plan, idea, free }: NewTab, re
     workspace: plan.workspace,
     dir: plan.dir,
     openedAt: new Date().toISOString(),
+    color: freeColorFor(hub),
     ...(idea !== undefined ? { idea } : {}),
     ...(free !== undefined ? { free: true as const } : {}),
   };
@@ -671,6 +677,7 @@ export function adoptTicket(hub: Hub, contextFile: string, created: { ticket: st
     workspace: created.ticket,
     dir: draft.dir,
     openedAt: draft.openedAt,
+    ...(draft.color !== undefined ? { color: draft.color } : {}),
     contextId: draft.ticket,
     ...(draft.terminalId !== undefined ? { terminalId: draft.terminalId } : {}),
   };
@@ -721,11 +728,12 @@ export function listTabs(hub: Hub): TabView[] {
   const windows = hub.windows.windows();
   const focused = hub.windows.focusedWorkspace();
   return viewTabs(
-    hub.tabs.list().map(tab => ({
+    withColors(hub.tabs.list()).map(tab => ({
       task: taskFrom(hub.flow.describeTask(tab.ticket)),
       title: tab.title,
       workspace: tab.workspace,
       openedAt: tab.openedAt,
+      color: tab.color,
       ...(tab.idea !== undefined ? { draft: 'idea' as const } : tab.free === true ? { draft: 'session' as const } : {}),
       ...withSession(readSession(hub, tab.ticket)),
       ...(tab.terminalId !== undefined && openedSinceRestart(tab) ? { terminalId: tab.terminalId } : {}),

@@ -21,6 +21,8 @@ export type DockTile = {
   label: string;
   // A word from the title under the number, to tell tickets apart without a hover.
   short: string;
+  // Its task colour (an index), for the stripe and the word; status keeps the fill.
+  color?: number;
   status: TabStatus;
   current: boolean;
   // A line above it: the first tile of another kind (tickets, ideas, sessions).
@@ -99,6 +101,7 @@ function tileOf(tab: TabView, here: string | undefined): Tile {
     ticket: tab.task.ticket,
     label: label(kind, tab.task.ticket),
     short: kind === 'ticket' ? shortName(tab.title, tab.task.ticket) : '',
+    ...(tab.color !== undefined ? { color: tab.color } : {}),
     status: tab.status,
     current,
     title: tab.title,

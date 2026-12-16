@@ -121,6 +121,7 @@ function rowNode(row: Row, isSelected: boolean): HTMLLIElement {
   } else {
     const { tab } = row;
     item.dataset.status = tab.status;
+    if (tab.color !== undefined) item.dataset.color = String(tab.color);
     if (isCurrent(tab, state.here)) {
       item.classList.add('current');
       item.setAttribute('aria-current', 'true');

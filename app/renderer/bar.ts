@@ -63,13 +63,14 @@ function face(kind: DockKind, label: string, short: string): Node {
   return icon;
 }
 
-type Face = { ticket: string; status: string; detail: string; current: boolean; name: string };
+type Face = { ticket: string; status: string; detail: string; current: boolean; name: string; color?: number };
 
 function tileButton(kind: DockKind, label: string, short: string, look: Face, onClick: () => void): HTMLButtonElement {
   const button = element('button', look.current ? 'tile current' : 'tile');
   button.type = 'button';
   button.dataset.ticket = look.ticket;
   button.dataset.status = look.status;
+  if (look.color !== undefined) button.dataset.color = String(look.color);
   button.setAttribute('aria-label', `${look.name}, ${look.detail}`);
   if (look.current) button.setAttribute('aria-current', 'true');
   button.append(face(kind, label, short), element('span', 'dot'));
@@ -99,7 +100,7 @@ function cardsNode(tile: DockTile): HTMLElement {
     const card = element('div', 'card');
     const name = `${session.ticket} session ${session.number}`;
     card.append(
-      tileButton(tile.kind, tile.label, tile.short, { ...session, current: false, name }, () => pickSession(session)),
+      tileButton(tile.kind, tile.label, tile.short, { ...session, current: false, name, ...(tile.color !== undefined ? { color: tile.color } : {}) }, () => pickSession(session)),
       textBox('tip', session.ticket, `Session ${session.number}`, session.detail, session.status),
     );
     cards.append(card);

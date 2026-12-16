@@ -5,6 +5,8 @@ export type StoredTab = {
   workspace: string;
   dir: string;
   openedAt: string;
+  // Its task colour, an index below TAB_COLORS, chosen when it opened.
+  color?: number;
   // A draft tab, opened from an idea before its ticket exists.
   idea?: string;
   // A session without a ticket or flow.

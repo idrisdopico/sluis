@@ -23,6 +23,8 @@ export type Tab = {
   current: boolean;
   // When the tab was opened (ISO time): tabs keep this order, so a tile stays where it is.
   openedAt?: string;
+  // Its task colour, an index below TAB_COLORS: the same in the dock and the panel.
+  color?: number;
   // Opened from an idea (no ticket exists yet), or a session that never gets one.
   draft?: 'idea' | 'session';
 };

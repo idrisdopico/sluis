@@ -17,6 +17,15 @@
   --failed-card: #7a2a26f2;
   --failed-note: #ffc2bd;
   --done: #30d158;
+  /* Task colours: one per open tab, kept clear of the status hues (blue, orange, red, green). */
+  --task-0: #bf5af2;
+  --task-1: #ff6fb5;
+  --task-2: #ffe45e;
+  --task-3: #40c8e0;
+  --task-4: #8e8cff;
+  --task-5: #d4a373;
+  --task-6: #b4e05a;
+  --task-7: #e5e5ea;
 }
 
 * {
@@ -410,4 +419,47 @@ svg {
   .card {
     transition: none;
   }
+}
+
+.tile[data-color='0'] {
+  --task: var(--task-0);
+}
+.tile[data-color='1'] {
+  --task: var(--task-1);
+}
+.tile[data-color='2'] {
+  --task: var(--task-2);
+}
+.tile[data-color='3'] {
+  --task: var(--task-3);
+}
+.tile[data-color='4'] {
+  --task: var(--task-4);
+}
+.tile[data-color='5'] {
+  --task: var(--task-5);
+}
+.tile[data-color='6'] {
+  --task: var(--task-6);
+}
+.tile[data-color='7'] {
+  --task: var(--task-7);
+}
+
+/* The stripe tells tasks apart; the fill and the dot stay for status. */
+.tile[data-color]::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--task);
+}
+
+/* On a waiting or failed fill a coloured word would clash: it stays white there. */
+.tile[data-color]:not([data-status='waiting']):not([data-status='failed']) .short {
+  color: var(--task);
+  opacity: 1;
 }

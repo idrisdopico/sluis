@@ -324,6 +324,19 @@ describe('openTab', () => {
     ]);
   });
 
+  it('gives each new tab a colour no open tab has, and keeps it', () => {
+    const { hub } = fakeHub('reviewing', true);
+    openTab(hub, 'ABC-1');
+    openTab(hub, 'ABC-2');
+    const colors = listTabs(hub).map(v => [v.task.ticket, v.color]);
+
+    expect(colors).toEqual([
+      ['ABC-1', 0],
+      ['ABC-2', 1],
+    ]);
+    expect(hub.tabs.list().map(tab => tab.color)).toEqual([0, 1]);
+  });
+
   it('marks the tab whose workspace is focused as the current one', () => {
     const { hub } = fakeHub('reviewing', true, false, { focusedWorkspace: 'ABC-1' });
     openTab(hub, 'ABC-1');

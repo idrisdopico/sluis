@@ -43,6 +43,11 @@ describe('shortName', () => {
 });
 
 describe('dockView', () => {
+  it('gives a tile its tab\'s colour', () => {
+    const tabs = [view('ABC-1', 'working', { color: 3 }), view('ABC-2', 'working')];
+    expect(dockView({ tabs, here: 'main', height: TALL }).tiles.map(tile => tile.color)).toEqual([3, undefined]);
+  });
+
   it('puts a word from the title under a ticket, not under an idea or a session', () => {
     const tabs = [
       view('GAMES-2857', 'working', { title: 'Games e2e display ads' }),

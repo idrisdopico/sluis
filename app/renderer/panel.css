@@ -154,7 +154,8 @@ body {
 
 .row {
   display: grid;
-  grid-template-columns: 10px 1fr auto;
+  /* minmax(0, …): a long title shrinks to its ellipsis instead of pushing the side out. */
+  grid-template-columns: 10px minmax(0, 1fr) auto;
   gap: 12px;
   align-items: center;
   padding: 10px 12px;
@@ -241,6 +242,10 @@ body {
 
 .row.selected .dot {
   box-shadow: 0 0 0 2px var(--on-accent);
+}
+
+.main {
+  min-width: 0;
 }
 
 .line {

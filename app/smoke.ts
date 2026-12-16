@@ -112,6 +112,30 @@ const barTab = (ticket: string, status: TabView['status'], detail: string, works
   detail,
 });
 
+// A long title is cut short with an ellipsis: the stage bar and the ⌥ number stay in the row.
+async function panelFitsLongTitles({ panel }: SmokeApp): Promise<Check> {
+  const check = { name: 'panel, a long title', expected: 'title cut short | side inside the row' };
+  const window = panel();
+  if (window === undefined) return { ...check, shown: 'no panel window' };
+  const long = { ...barTab('ABC-3', 'working', 'Building'), title: `Guard preview game data out of production via ENTERTAINMENT_ENV ${'and more '.repeat(12)}` };
+  await ask(window, `(() => { const q = document.getElementById('query'); q.value = ''; q.dispatchEvent(new Event('input')); return ''; })()`);
+  window.webContents.send('tabs', [long]);
+  await wait(500);
+  const shown = await ask(
+    window,
+    `(() => {
+      const row = [...document.querySelectorAll('.row')].find(r => r.textContent.includes('ABC-3'));
+      if (!row) return 'no row for ABC-3';
+      const title = row.querySelector('.title');
+      const side = row.querySelector('.side').getBoundingClientRect();
+      const box = row.getBoundingClientRect();
+      return (title.scrollWidth > title.clientWidth ? 'title cut short' : 'title not cut') + ' | ' +
+        (side.right <= box.right + 0.5 && side.width > 0 ? 'side inside the row' : 'side out of the row by ' + Math.round(side.right - box.right) + ' px');
+    })()`,
+  );
+  return { ...check, shown };
+}
+
 const tileKeys = `[...document.querySelectorAll('#tabs > .item')].map(item => item.dataset.ticket)`;
 
 // The dock draws the tabs it is sent, and its clock runs on a page that never has focus.
@@ -269,6 +293,7 @@ async function barComesBack({ bar }: SmokeApp): Promise<Check> {
 export async function smokeApp(target: SmokeApp): Promise<void> {
   await wait(STARTUP_MS);
   const checks = [await overlayShowsSteps(target), await panelKeepsSearch(target), await moveWindowAnswers(target),
+    await panelFitsLongTitles(target),
     await barShowsTabs(target),
     await barOverflows(target),
     await barShowsTheNote(target),

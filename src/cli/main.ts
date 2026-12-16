@@ -14,6 +14,7 @@ import {
   closeChecks,
   closeTab,
   createHub,
+  followBrowser,
   goToTab,
   isSessionEvent,
   listTabs,
@@ -38,6 +39,7 @@ const USAGE = [
   '       sluis window <window-id>          focus that window, on whichever workspace it is',
   '       sluis session-context              SessionStart hook: the tab context of $SLUIS_CONTEXT',
   '       sluis session-event <stopped|asked|working>   Stop, Notification, UserPromptSubmit and PostToolUse hooks',
+  '       sluis workspace-changed <from> <to>   AeroSpace callback: brings the browser to you',
   '       sluis close <ticket> [--force]    close the tab and its windows; asks first when work is left',
   '       sluis close <ticket> --check      print what closing would warn about, as JSON',
   `       sluis approve <${GATES.join('|')}> <ticket-or-branch>`,
@@ -188,6 +190,15 @@ function run(args: string[]): number {
   }
   if (command === 'session-context') return printSessionContext();
   if (command === 'session-event') return sessionEvent(first);
+  // AeroSpace runs this on every workspace change: it never fails loudly.
+  if (command === 'workspace-changed') {
+    try {
+      followBrowser(createHub(loadHubConfig()), first, second);
+    } catch {
+      // A failed follow leaves you where macOS took you.
+    }
+    return 0;
+  }
   if (command === 'window' && first !== undefined && /^\d+$/.test(first)) {
     createHub(loadHubConfig()).windows.focusWindow(first);
     return 0;

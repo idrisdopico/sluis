@@ -12,8 +12,10 @@ import {
   alignApps,
   closeChecks,
   closeTab,
+  followBrowser,
   goToTab,
   listTabs,
+  markingOwnFocus,
   openIdea,
   openSession,
   openTab,
@@ -403,6 +405,41 @@ describe('restoring a tab whose windows are gone', () => {
 
     openTab(hub, 'ABC-1');
     expect(calls.terminals.at(-1)?.command).not.toContain('--resume');
+  });
+});
+
+describe('followBrowser', () => {
+  const NOW = 1_000_000;
+  const win = (id: string, workspace: string, app = 'Browser') => ({ id, workspace, app, title: id });
+
+  it('brings the browser window to the workspace you clicked it from', () => {
+    const { hub } = fakeHub('building', true, false, { windows: [win('b-9', 'ABC-2'), win('t-1', 'ABC-1', 'iTerm2')], focusedWorkspace: 'ABC-2', focusedWindow: 'b-9' });
+
+    expect(followBrowser(hub, 'ABC-1', 'ABC-2', NOW)).toBe('Moved the Browser window to ABC-1.');
+    expect([machine.windows.find(w => w.id === 'b-9')?.workspace, machine.focusedWorkspace]).toEqual(['ABC-1', 'ABC-1']);
+  });
+
+  it('goes back to a browser window already on your workspace, and moves none', () => {
+    const { hub, calls } = fakeHub('building', true, false, { windows: [win('b-9', 'ABC-2'), win('b-1', 'ABC-1')], focusedWorkspace: 'ABC-2', focusedWindow: 'b-9' });
+
+    expect(followBrowser(hub, 'ABC-1', 'ABC-2', NOW)).toBe('Back on ABC-1, in its own Browser window.');
+    expect([calls.moved, machine.focusedWindow]).toEqual([[], 'b-1']);
+  });
+
+  it('leaves a switch alone that Sluis made itself', () => {
+    const { hub, calls } = fakeHub('building', true, false, { windows: [win('b-9', 'ABC-2')], focusedWorkspace: 'ABC-1', focusedWindow: 'b-9' });
+    const marked = { ...hub, windows: markingOwnFocus(hub.windows, path.join(stateDir, 'own-focus')) };
+    marked.windows.focusWorkspace('ABC-2');
+
+    expect(followBrowser(marked, 'ABC-1', 'ABC-2')).toBe('Sluis made this switch.');
+    expect(calls.moved).toEqual([]);
+  });
+
+  it('leaves every other app where macOS put it', () => {
+    const { hub, calls } = fakeHub('building', true, false, { windows: [win('s-1', 'main', 'Slack')], focusedWorkspace: 'main', focusedWindow: 's-1' });
+
+    expect(followBrowser(hub, 'ABC-1', 'main', NOW)).toBe('Not the browser.');
+    expect(calls.moved).toEqual([]);
   });
 });
 

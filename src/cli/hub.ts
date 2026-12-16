@@ -52,7 +52,7 @@ export function createHub(config: HubConfig): Hub {
   return {
     config,
     flow: createFlow(config.flow),
-    windows: createAerospace(OWN_APP),
+    windows: markingOwnFocus(createAerospace(OWN_APP), ownFocusFile(config.stateDir)),
     terminal: createIterm(),
     browser: config.browserApp === 'Dia' ? createDiaBrowser(config.browserProfile) : createAppBrowser(config.browserApp),
     tabs: createFileTabStore(path.join(config.stateDir, 'tabs.json')),
@@ -61,6 +61,56 @@ export function createHub(config: HubConfig): Hub {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
     },
   };
+}
+
+// Every focus change Sluis makes leaves a mark first, so the workspace-change callback can tell
+// them from a click on an app in the Dock.
+function ownFocusFile(stateDir: string): string {
+  return path.join(stateDir, 'own-focus');
+}
+
+export function markingOwnFocus(windows: WindowManager, file: string): WindowManager {
+  const mark = (): void => {
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, String(Date.now()));
+    } catch {
+      // Without the mark a switch of ours may look like a click; the switch itself still happens.
+    }
+  };
+  return {
+    ...windows,
+    focusWorkspace: name => {
+      mark();
+      windows.focusWorkspace(name);
+    },
+    focusWindow: id => {
+      mark();
+      windows.focusWindow(id);
+    },
+  };
+}
+
+const OWN_FOCUS_MS = 2000;
+
+// You clicked the browser in the Dock (or ⌘-Tabbed to it) on one workspace, and macOS took you to
+// its window on another. Its window comes to you instead: one already on your workspace if there
+// is one, else the one that took focus. A ticket's page goes home again when you switch to it.
+export function followBrowser(hub: Hub, from: string | undefined, to: string | undefined, now = Date.now()): string {
+  if (from === undefined || to === undefined || from === '' || from === to) return 'Nothing to follow.';
+  const marked = Number(readIfPresent(ownFocusFile(hub.config.stateDir)) ?? 0);
+  if (now - marked < OWN_FOCUS_MS) return 'Sluis made this switch.';
+  const windows = hub.windows.windows();
+  const focused = windows.find(window => window.id === hub.windows.focusedWindow());
+  if (focused?.app !== hub.config.browserApp || focused.workspace !== to) return 'Not the browser.';
+  const here = windows.find(window => window.app === hub.config.browserApp && window.workspace === from);
+  if (here !== undefined) {
+    hub.windows.focusWindow(here.id);
+    return `Back on ${from}, in its own ${hub.config.browserApp} window.`;
+  }
+  hub.windows.moveWindow(focused.id, from);
+  hub.windows.focusWindow(focused.id);
+  return `Moved the ${hub.config.browserApp} window to ${from}.`;
 }
 
 // Tracker text goes into a file the agent reads; a line break in it could pose as a line of ours.

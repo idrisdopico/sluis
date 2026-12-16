@@ -725,6 +725,7 @@ export function listTabs(hub: Hub): TabView[] {
       task: taskFrom(hub.flow.describeTask(tab.ticket)),
       title: tab.title,
       workspace: tab.workspace,
+      openedAt: tab.openedAt,
       ...(tab.idea !== undefined ? { draft: 'idea' as const } : tab.free === true ? { draft: 'session' as const } : {}),
       ...withSession(readSession(hub, tab.ticket)),
       ...(tab.terminalId !== undefined && openedSinceRestart(tab) ? { terminalId: tab.terminalId } : {}),

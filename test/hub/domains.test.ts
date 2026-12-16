@@ -35,34 +35,50 @@ describe('viewTabs', () => {
     current: false,
   });
 
-  it('puts tabs waiting for the developer first, then failed, working and done', () => {
+  const at = (minute: number) => `2026-12-16T10:${String(minute).padStart(2, '0')}:00.000Z`;
+
+  it('keeps tabs in the order they were opened, whatever their status', () => {
     const views = viewTabs([
-      tab('ABC-4', { stage: 'ready' }),
-      tab('ABC-3', {}),
-      tab('ABC-2', { failure: 'QA failed' }),
-      tab('ABC-1', { question: 'Review the draft PR' }),
+      { ...tab('ABC-4', { stage: 'ready' }), openedAt: at(1) },
+      { ...tab('ABC-3', {}), openedAt: at(4) },
+      { ...tab('ABC-2', { failure: 'QA failed' }), openedAt: at(3) },
+      { ...tab('ABC-1', { question: 'Review the draft PR' }), openedAt: at(2) },
     ]);
 
     expect(views.map(v => [v.task.ticket, v.status])).toEqual([
+      ['ABC-4', 'done'],
       ['ABC-1', 'waiting'],
       ['ABC-2', 'failed'],
       ['ABC-3', 'working'],
-      ['ABC-4', 'done'],
     ]);
   });
 
-  it('keeps tickets together, then ideas, then sessions, each in status order', () => {
+  it('keeps a tab in its place when its status or last update changes', () => {
+    const before = viewTabs([
+      { ...tab('ABC-1', { question: 'Approve the plan', updatedAt: 2 }), openedAt: at(1) },
+      { ...tab('ABC-2', { updatedAt: 1 }), openedAt: at(2) },
+    ]).map(v => v.task.ticket);
+    const after = viewTabs([
+      { ...tab('ABC-1', { updatedAt: 1 }), openedAt: at(1) },
+      { ...tab('ABC-2', { question: 'Approve the plan', updatedAt: 2 }), openedAt: at(2) },
+    ]).map(v => v.task.ticket);
+
+    expect(before).toEqual(['ABC-1', 'ABC-2']);
+    expect(after).toEqual(['ABC-1', 'ABC-2']);
+  });
+
+  it('keeps tickets together, then ideas, then sessions, each in the order they were opened', () => {
     const views = viewTabs([
-      { ...tab('SESSION-1', {}), draft: 'session' as const },
-      { ...tab('ABC-2', {}), session: { waiting: false } },
-      { ...tab('NEW-1', { question: 'Approve the plan' }), draft: 'idea' as const },
-      { ...tab('SESSION-2', {}), draft: 'session' as const, session: { waiting: false } },
-      tab('ABC-1', { question: 'Review the draft PR' }),
+      { ...tab('SESSION-1', {}), draft: 'session' as const, openedAt: at(1) },
+      { ...tab('ABC-2', {}), session: { waiting: false }, openedAt: at(2) },
+      { ...tab('NEW-1', { question: 'Approve the plan' }), draft: 'idea' as const, openedAt: at(3) },
+      { ...tab('SESSION-2', {}), draft: 'session' as const, session: { waiting: false }, openedAt: at(4) },
+      { ...tab('ABC-1', { question: 'Review the draft PR' }), openedAt: at(5) },
     ]);
 
     expect(views.map(v => [v.task.ticket, v.status])).toEqual([
-      ['ABC-1', 'waiting'],
       ['ABC-2', 'working'],
+      ['ABC-1', 'waiting'],
       ['NEW-1', 'waiting'],
       ['SESSION-1', 'waiting'],
       ['SESSION-2', 'working'],
@@ -91,10 +107,10 @@ describe('viewTabs', () => {
       { ...tab('ABC-4', {}), session: { waiting: false } },
     ]);
     expect(views.map(v => [v.task.ticket, v.status, v.detail])).toEqual([
-      ['ABC-2', 'waiting', 'Approve the plan'],
       ['ABC-1', 'failed', 'QA failed'],
-      ['ABC-4', 'working', 'Building'],
+      ['ABC-2', 'waiting', 'Approve the plan'],
       ['ABC-3', 'done', 'PR ready for review'],
+      ['ABC-4', 'working', 'Building'],
     ]);
   });
 });

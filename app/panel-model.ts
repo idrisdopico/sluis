@@ -120,8 +120,7 @@ export function selectedRow(state: PanelState): Row | undefined {
   return panelRows(state)[state.selected];
 }
 
-// The list is sorted by status, so a refresh can reorder it: the selection stays on the same
-// row, not on the same place.
+// A refresh can add or close tabs: the selection stays on the same row, not on the same place.
 export function withTabs(state: PanelState, tabs: readonly TabView[]): PanelState {
   const key = rowKey(selectedRow(state));
   const next = { ...state, tabs };

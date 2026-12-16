@@ -21,6 +21,8 @@ export type Tab = {
   workspace: string;
   windows: TabWindow[];
   current: boolean;
+  // When the tab was opened (ISO time): tabs keep this order, so a tile stays where it is.
+  openedAt?: string;
   // Opened from an idea (no ticket exists yet), or a session that never gets one.
   draft?: 'idea' | 'session';
 };
@@ -107,8 +109,7 @@ export function viewTabs(tabs: readonly Tab[]): TabView[] {
     .sort(
       (a, b) =>
         KIND_ORDER[tabKind(a)] - KIND_ORDER[tabKind(b)] ||
-        ORDER[a.status] - ORDER[b.status] ||
-        (b.task.updatedAt ?? 0) - (a.task.updatedAt ?? 0) ||
+        (a.openedAt ?? '').localeCompare(b.openedAt ?? '') ||
         a.task.ticket.localeCompare(b.task.ticket),
     );
 }

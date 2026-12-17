@@ -34,6 +34,10 @@ const SHORTCUT_LABEL = '⌃⌘Space';
 const REFRESH_MS = 3000;
 const FOCUS_MS = 500;
 const BATTERY_MS = 60000;
+// GitHub and the tracker are asked about every ticket's PR once a minute, not on every refresh.
+const CHECKS_MS = 60000;
+// Long enough for a /e2e or /alpha command's workflow to set its pending status.
+const AFTER_COMMAND_MS = 15000;
 const TICKET = /^[A-Za-z][A-Za-z0-9]+-\d+$/;
 const FALLBACK_PATH = '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin';
 
@@ -397,6 +401,19 @@ function trayMenu(shortcutOk: boolean): Menu {
   ]);
 }
 
+let readingChecks = false;
+
+async function readChecks(): Promise<void> {
+  if (smoke || readingChecks) return;
+  readingChecks = true;
+  try {
+    await runCli(['checks']);
+  } finally {
+    readingChecks = false;
+  }
+  void refresh();
+}
+
 async function afterFailedOpen(ticket: string): Promise<void> {
   overlays?.dismiss(ticket);
   await showPanel(false);
@@ -434,6 +451,14 @@ ipcMain.handle('session', async (_event, value: unknown): Promise<CliResult> => 
   if (result.ok) panel?.hide();
   else await showPanel(false);
   void refresh();
+  return { ok: result.ok, message: result.message };
+});
+ipcMain.handle('run-check', async (_event, value: unknown, check: unknown): Promise<CliResult> => {
+  const ticket = ticketArg(value);
+  if (ticket === undefined || (check !== 'e2e' && check !== 'alpha')) return { ok: false, message: 'Not a check Sluis can run.' };
+  if (smoke) return { ok: true, message: `Asked for /${check}.` };
+  const result = await runCli(['check', ticket, check]);
+  if (result.ok) setTimeout(() => void readChecks(), AFTER_COMMAND_MS);
   return { ok: result.ok, message: result.message };
 });
 ipcMain.handle('close-check', async (_event, value: unknown): Promise<string[]> => {
@@ -537,6 +562,8 @@ if (!smoke && !app.requestSingleInstanceLock()) {
       : watchAsks({ aerospace, titleOf, handoffState, onMoved: rememberMove });
     setInterval(() => void refresh(), REFRESH_MS);
     setInterval(() => void watchFocus(), FOCUS_MS);
+    void readChecks();
+    setInterval(() => void readChecks(), CHECKS_MS);
     if (loadBarShown(barFile())) void showBar();
     readBattery();
     setInterval(readBattery, BATTERY_MS);

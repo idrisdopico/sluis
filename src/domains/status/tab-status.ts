@@ -1,5 +1,7 @@
 import type { Task } from '../task';
 
+import type { DoneCheck } from './done-checks';
+
 export type TabStatus = 'waiting' | 'failed' | 'working' | 'done';
 
 export type TabWindow = { id: string; app: string; title: string };
@@ -27,6 +29,8 @@ export type Tab = {
   color?: number;
   // Opened from an idea (no ticket exists yet), or a session that never gets one.
   draft?: 'idea' | 'session';
+  // What still has to be true before the ticket counts as done; only for a ticket with facts read.
+  checks?: DoneCheck[];
 };
 
 export type SessionView = { number: number; windowId?: string; status: TabStatus; detail: string };
@@ -101,11 +105,24 @@ function mostUrgentSession(sessions: readonly SessionView[]): SessionView | unde
   return [...sessions].sort((a, b) => ORDER[a.status] - ORDER[b.status])[0];
 }
 
+// The flow saying the work is done is not enough: a ticket is done once every check passed.
+// Until then it needs you for what is left, or waits on what is running.
+export function provenStatus(view: { status: TabStatus; detail: string }, checks: readonly DoneCheck[] | undefined): { status: TabStatus; detail: string } {
+  if (view.status !== 'done' || checks === undefined) return view;
+  const failed = checks.filter(check => check.state === 'failed');
+  if (failed.length > 0) return { status: 'failed', detail: failed.map(check => `${check.label}: ${check.detail}`).join(' · ') };
+  const todo = checks.filter(check => check.state === 'todo');
+  if (todo.length > 0) return { status: 'waiting', detail: `Not done yet: ${todo.map(check => check.label).join(', ')}` };
+  const running = checks.filter(check => check.state === 'running');
+  if (running.length > 0) return { status: 'working', detail: `Waiting on ${running.map(check => check.label).join(', ')}` };
+  return { ...view, detail: `${view.detail} · every check passed` };
+}
+
 export function viewTabs(tabs: readonly Tab[]): TabView[] {
   return tabs
     .map(tab => {
       const sessions = sessionsOf(tab);
-      const top = mostUrgentSession(sessions) ?? { status: 'working' as const, detail: '' };
+      const top = provenStatus(mostUrgentSession(sessions) ?? { status: 'working' as const, detail: '' }, tab.checks);
       return { ...tab, status: top.status, detail: top.detail, ...(sessions.length > 1 ? { sessions } : {}) };
     })
     .sort(

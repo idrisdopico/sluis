@@ -16,13 +16,18 @@ import {
   createHub,
   followBrowser,
   goToTab,
+  isCommandCheck,
   isSessionEvent,
+  lastAssistantText,
   listTabs,
   openIdeaWithProgress,
   openSessionWithProgress,
   openTabWithProgress,
   recordSessionEvent,
   recordResumeId,
+  recordReview,
+  refreshChecks,
+  runCheck,
   sessionContext,
   sessionMarker,
 } from './hub';
@@ -40,6 +45,8 @@ const USAGE = [
   '       sluis session-context              SessionStart hook: the tab context of $SLUIS_CONTEXT',
   '       sluis session-event <stopped|asked|working>   Stop, Notification, UserPromptSubmit and PostToolUse hooks',
   '       sluis workspace-changed <from> <to>   AeroSpace callback: brings the browser to you',
+  '       sluis checks                      read each ticket\'s PR and tracker for what proves it is done',
+  '       sluis check <ticket> <e2e|alpha>  comment /e2e or /alpha on the ticket\'s PR',
   '       sluis close <ticket> [--force]    close the tab and its windows; asks first when work is left',
   '       sluis close <ticket> --check      print what closing would warn about, as JSON',
   `       sluis approve <${GATES.join('|')}> <ticket-or-branch>`,
@@ -131,6 +138,24 @@ function sessionNumber(value: string | undefined): number {
   return value !== undefined && /^[1-9]\d*$/.test(value) ? Number(value) : 1;
 }
 
+const TRANSCRIPT_TAIL = 2 * 1024 * 1024;
+
+// Newer agents hand the last message to the Stop hook; otherwise it is read from the transcript.
+function finalMessage(given: unknown, transcript: unknown): string {
+  if (typeof given === 'string' && given !== '') return given;
+  if (typeof transcript !== 'string' || !path.isAbsolute(transcript) || !transcript.endsWith('.jsonl')) return '';
+  const handle = fs.openSync(transcript, 'r');
+  try {
+    const size = fs.fstatSync(handle).size;
+    const start = Math.max(0, size - TRANSCRIPT_TAIL);
+    const buffer = Buffer.alloc(size - start);
+    fs.readSync(handle, buffer, 0, buffer.length, start);
+    return lastAssistantText(buffer.toString('utf8'));
+  } finally {
+    fs.closeSync(handle);
+  }
+}
+
 // A hook must never break the agent's turn, so this stays silent and always succeeds.
 function sessionEvent(event: string | undefined): number {
   const file = process.env.SLUIS_CONTEXT;
@@ -145,6 +170,11 @@ function sessionEvent(event: string | undefined): number {
     recordResumeId(hub, file, field('session_id'), sessionNumber(process.env.SLUIS_SESSION));
     const created = event === 'working' ? createdByTool(hub, field('tool_input'), field('tool_response')) : undefined;
     if (created !== undefined) adoptTicket(hub, file, created);
+    if (event === 'stopped') {
+      const cwd = field('cwd');
+      const commit = typeof cwd === 'string' ? hub.repository.headCommit(cwd) : undefined;
+      recordReview(hub, file, finalMessage(field('last_assistant_message'), field('transcript_path')), commit);
+    }
   } catch {
     // An unreadable event leaves the last known state.
   }
@@ -197,6 +227,14 @@ function run(args: string[]): number {
     } catch {
       // A failed follow leaves you where macOS took you.
     }
+    return 0;
+  }
+  if (command === 'checks') {
+    for (const line of refreshChecks(createHub(loadHubConfig()))) console.log(line);
+    return 0;
+  }
+  if (command === 'check' && first && isCommandCheck(second)) {
+    console.log(runCheck(createHub(loadHubConfig()), first.toUpperCase(), second));
     return 0;
   }
   if (command === 'window' && first !== undefined && /^\d+$/.test(first)) {

@@ -5,17 +5,19 @@ import path from 'node:path';
 import { createAppBrowser } from '../adapters/browser/app';
 import { createDiaBrowser } from '../adapters/browser/dia';
 import { createPluginFlow } from '../adapters/flow/plugin';
+import { createGithubPullRequests } from '../adapters/pull-requests/github';
 import { createGitRepository } from '../adapters/repository/git';
 import { createFileTabStore } from '../adapters/tabs/file';
 import { createIterm, shellQuote } from '../adapters/terminal/iterm';
 import { createAerospace } from '../adapters/windows/aerospace';
-import { closeWarnings, freeColor, statusOf, viewTabs, withColors } from '../domains/status';
-import type { AgentSession, ExtraSession, TabView } from '../domains/status';
+import { closeWarnings, doneChecks, freeColor, reviewReport, statusOf, viewTabs, withColors } from '../domains/status';
+import type { AgentSession, DoneCheck, ExtraSession, ReviewRun, TabView, TicketFacts } from '../domains/status';
 import { taskFrom } from '../domains/task';
 import { MAIN_WORKSPACE, OPEN_STEPS, isTicketKey, planOpen } from '../domains/workspace';
 import type { OpenPlan, OpenStep, OpenStepId } from '../domains/workspace';
 import type { Browser } from '../ports/browser';
 import type { FlowProvider } from '../ports/flow';
+import type { PullRequests } from '../ports/pull-requests';
 import type { Repository } from '../ports/repository';
 import type { StoredTab, TabStore } from '../ports/tabs';
 import type { Terminal } from '../ports/terminal';
@@ -31,6 +33,7 @@ export type Hub = {
   browser: Browser;
   tabs: TabStore;
   repository: Repository;
+  pullRequests: PullRequests;
   // Blocks for that long; a test passes one that returns at once.
   wait: (ms: number) => void;
 };
@@ -57,6 +60,10 @@ export function createHub(config: HubConfig): Hub {
     browser: config.browserApp === 'Dia' ? createDiaBrowser(config.browserProfile) : createAppBrowser(config.browserApp),
     tabs: createFileTabStore(path.join(config.stateDir, 'tabs.json')),
     repository: createGitRepository(),
+    pullRequests:
+      config.flow.mainCheckout !== undefined
+        ? createGithubPullRequests(config.flow.mainCheckout)
+        : { forTicket: () => undefined, comment: () => { throw new Error('Sluis needs flow.mainCheckout in its config to find PRs.'); } },
     wait: ms => {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
     },
@@ -836,6 +843,7 @@ function withProgress(
 }
 
 const withSession = (session: AgentSession | undefined) => (session !== undefined ? { session } : {});
+const withChecks = (checks: DoneCheck[] | undefined) => (checks !== undefined ? { checks } : {});
 const withExtraSessions = (extraSessions: ExtraSession[]) => (extraSessions.length > 0 ? { extraSessions } : {});
 
 export function listTabs(hub: Hub): TabView[] {
@@ -858,6 +866,7 @@ export function listTabs(hub: Hub): TabView[] {
           ...withSession(readSession(hub, tab.ticket, number)),
         })),
       ),
+      ...withChecks(tab.idea === undefined && tab.free !== true ? ticketChecks(hub, tab.ticket) : undefined),
       windows: windows
         .filter(window => window.workspace === tab.workspace)
         .map(({ id, app, title }) => ({ id, app, title })),
@@ -910,4 +919,122 @@ export function closeTab(hub: Hub, ticket: string): string {
   forgetTab(hub, ticket);
   const kept = tab.free === true || tab.idea !== undefined ? '' : ' Its worktree and branch are left as they are.';
   return `Closed ${ticket}: ${closed} window${closed === 1 ? '' : 's'}, back on ${MAIN_WORKSPACE}.${kept}`;
+}
+
+// What proves a ticket is done is read from GitHub and the tracker now and then (`sluis checks`),
+// not on every refresh of the tabs: those run every few seconds.
+function factsFile(hub: Hub, ticket: string): string {
+  return path.join(hub.config.stateDir, 'checks', `${ticket}.json`);
+}
+
+function reviewFile(hub: Hub, ticket: string): string {
+  return path.join(hub.config.stateDir, 'checks', `${ticket}.review.json`);
+}
+
+function readJson(file: string): Record<string, unknown> | undefined {
+  try {
+    const value: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeJson(file: string, value: unknown): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(temp, `${JSON.stringify(value)}\n`);
+  fs.renameSync(temp, file);
+}
+
+// Sluis writes these files itself.
+function readFacts(hub: Hub, ticket: string): TicketFacts | undefined {
+  return readJson(factsFile(hub, ticket)) as TicketFacts | undefined;
+}
+
+function readReview(hub: Hub, ticket: string): ReviewRun | undefined {
+  const review = readJson(reviewFile(hub, ticket));
+  return typeof review?.commit === 'string' && typeof review.blocking === 'number' ? (review as ReviewRun) : undefined;
+}
+
+function ticketChecks(hub: Hub, ticket: string): DoneCheck[] | undefined {
+  const facts = readFacts(hub, ticket);
+  if (facts === undefined) return undefined;
+  const review = readReview(hub, ticket);
+  return doneChecks({ ...facts, ...(review !== undefined ? { review } : {}) }, hub.config.flow.handoffState);
+}
+
+const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+// A source that does not answer keeps what it said last time.
+export function refreshChecks(hub: Hub): string[] {
+  return hub.tabs
+    .list()
+    .filter(tab => tab.idea === undefined && tab.free !== true)
+    .map(({ ticket }) => {
+      const before = readFacts(hub, ticket) ?? {};
+      const problems: string[] = [];
+      let { pr, tracker } = before;
+      try {
+        pr = hub.pullRequests.forTicket(ticket);
+      } catch (error) {
+        problems.push(`GitHub: ${message(error)}`);
+      }
+      try {
+        const issue = hub.flow.fetchTicket(ticket);
+        tracker = { status: issue.status ?? (issue.closed ? 'Done' : 'Unknown'), done: issue.closed, videos: issue.videos ?? 0 };
+      } catch (error) {
+        problems.push(`tracker: ${message(error)}`);
+      }
+      writeJson(factsFile(hub, ticket), { ...(pr !== undefined ? { pr } : {}), ...(tracker !== undefined ? { tracker } : {}) });
+      const checks = ticketChecks(hub, ticket) ?? [];
+      const passed = checks.filter(check => check.state === 'pass').length;
+      return `${ticket}: ${passed}/${checks.length} checks passed${problems.length > 0 ? ` (${problems.join('; ')})` : ''}`;
+    });
+}
+
+// Read when an agent's turn ends: a turn that ended with a /review-pr report records it, with
+// the commit it reviewed, so a later commit asks for the review again.
+export function recordReview(hub: Hub, contextFile: string, text: string, commit: string | undefined, now = new Date()): boolean {
+  const id = contextTicket(hub, contextFile);
+  const report = reviewReport(text);
+  if (id === undefined || report === undefined || commit === undefined) return false;
+  const review: ReviewRun = { commit, ...report, at: now.toISOString() };
+  writeJson(reviewFile(hub, tabTicket(hub, id)), review);
+  return true;
+}
+
+export type CommandCheck = 'e2e' | 'alpha';
+
+export function isCommandCheck(value: string | undefined): value is CommandCheck {
+  return value === 'e2e' || value === 'alpha';
+}
+
+// Posts the repo's own command on the ticket's open PR: the developer asked for it with a click.
+export function runCheck(hub: Hub, ticket: string, check: CommandCheck): string {
+  const pr = readFacts(hub, ticket)?.pr;
+  if (pr === undefined) throw new Error(`${ticket} has no PR yet.`);
+  if (pr.state !== 'open') throw new Error(`PR #${pr.number} of ${ticket} is ${pr.state}.`);
+  hub.pullRequests.comment(pr.number, `/${check}`);
+  return `Asked for /${check} on PR #${pr.number}.`;
+}
+
+// The text of the last message the agent wrote, from the end of its transcript (JSON lines).
+export function lastAssistantText(transcript: string): string {
+  const lines = transcript.split('\n');
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    let entry: unknown;
+    try {
+      entry = JSON.parse(lines[index] ?? '');
+    } catch {
+      continue;
+    }
+    if (typeof entry !== 'object' || entry === null || Reflect.get(entry, 'type') !== 'assistant') continue;
+    const content: unknown = Reflect.get(Reflect.get(entry, 'message') ?? {}, 'content');
+    const texts = (Array.isArray(content) ? content : [])
+      .filter((block: unknown) => typeof block === 'object' && block !== null && Reflect.get(block, 'type') === 'text')
+      .map((block: object) => String(Reflect.get(block, 'text') ?? ''));
+    if (texts.length > 0) return texts.join('\n');
+  }
+  return '';
 }

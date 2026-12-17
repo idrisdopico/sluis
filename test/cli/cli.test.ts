@@ -90,6 +90,27 @@ describe('the command line as a process', { timeout: 20000 }, () => {
     expect(resume('SESSION-1.2.resume')).toBe('a1b2c3d4-0000-4000-8000-00000000000b');
   });
 
+  it('records a /review-pr report from the end of a turn, with the commit it reviewed', () => {
+    const state = path.join(home, '.sluis');
+    const context = path.join(state, 'context', 'ABC-1.md');
+    fs.mkdirSync(path.dirname(context), { recursive: true });
+    fs.writeFileSync(context, '- Tab: ABC-1\n');
+    const repo = path.join(home, 'repo');
+    fs.mkdirSync(repo);
+    const git = (...args: string[]) => spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t.test', ...args], { encoding: 'utf8' }).stdout.trim();
+    git('init', '--quiet');
+    git('commit', '--quiet', '--allow-empty', '-m', 'one');
+    const transcript = path.join(home, 'session.jsonl');
+    const report = '## PR review: feat/ABC-1\n\n### 🔴 Blocking (1)\n### 🟡 Should fix (2)';
+    fs.writeFileSync(transcript, `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: report }] } })}\n`);
+
+    const input = JSON.stringify({ cwd: repo, transcript_path: transcript });
+    expect(run('main', ['session-event', 'stopped'], input, { SLUIS_CONTEXT: context }).status).toBe(0);
+
+    const review: unknown = JSON.parse(fs.readFileSync(path.join(state, 'checks', 'ABC-1.review.json'), 'utf8'));
+    expect(review).toMatchObject({ commit: git('rev-parse', 'HEAD'), blocking: 1, shouldFix: 2 });
+  });
+
   it('names the config file when it cannot be read', () => {
     const file = path.join(home, '.config', 'sluis', 'config.json');
     fs.mkdirSync(path.dirname(file), { recursive: true });

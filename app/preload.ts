@@ -13,6 +13,7 @@ const bridge: SluisBridge = {
   closeCheck: ticket => ipcRenderer.invoke('close-check', ticket),
   close: ticket => ipcRenderer.invoke('close', ticket),
   another: ticket => ipcRenderer.invoke('another', ticket),
+  runCheck: (ticket, check) => ipcRenderer.invoke('run-check', ticket, check),
   focusWindow: id => ipcRenderer.invoke('focus-window', id),
   goMain: () => ipcRenderer.invoke('go-main'),
   hide: () => ipcRenderer.send('hide'),

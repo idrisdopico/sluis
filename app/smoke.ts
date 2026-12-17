@@ -136,6 +136,39 @@ async function panelFitsLongTitles({ panel }: SmokeApp): Promise<Check> {
   return { ...check, shown };
 }
 
+// A ticket's checks show in its row; a click on /e2e asks for it and does not open the tab.
+async function panelShowsChecks({ panel, opens }: SmokeApp): Promise<Check> {
+  const check = { name: 'panel, the checks of a ticket', expected: '✓ CI ○ Review ○ /e2e | 1 button | Asked for /e2e. | opened nothing' };
+  const window = panel();
+  if (window === undefined) return { ...check, shown: 'no panel window' };
+  const checked: TabView = {
+    ...barTab('ABC-4', 'waiting', 'Not done yet: Review, /e2e'),
+    checks: [
+      { id: 'ci', label: 'CI', state: 'pass', detail: 'PR #7 green' },
+      { id: 'review', label: 'Review', state: 'todo', detail: 'Run /review-pr' },
+      { id: 'e2e', label: '/e2e', state: 'todo', detail: 'Comment /e2e on PR #7', run: 'e2e' },
+    ],
+  };
+  const before = opens().length;
+  await ask(window, `(() => { const q = document.getElementById('query'); q.value = ''; q.dispatchEvent(new Event('input')); return ''; })()`);
+  window.webContents.send('tabs', [checked]);
+  await wait(500);
+  const drawn = await ask(
+    window,
+    `(() => {
+      const row = [...document.querySelectorAll('.row')].find(r => r.textContent.includes('ABC-4'));
+      if (!row) return 'no row for ABC-4';
+      const chips = [...row.querySelectorAll('.check')].map(c => c.textContent).join(' ');
+      const buttons = row.querySelectorAll('button.check');
+      buttons[0]?.click();
+      return chips + ' | ' + buttons.length + ' button' + (buttons.length === 1 ? '' : 's');
+    })()`,
+  );
+  await wait(300);
+  const said = await ask(window, `document.getElementById('message').textContent`);
+  return { ...check, shown: `${drawn} | ${said} | ${opens().length === before ? 'opened nothing' : `opened ${opens().at(-1) ?? ''}`}` };
+}
+
 const tileKeys = `[...document.querySelectorAll('#tabs > .item')].map(item => item.dataset.ticket)`;
 
 // The dock draws the tabs it is sent, and its clock runs on a page that never has focus.
@@ -294,6 +327,7 @@ export async function smokeApp(target: SmokeApp): Promise<void> {
   await wait(STARTUP_MS);
   const checks = [await overlayShowsSteps(target), await panelKeepsSearch(target), await moveWindowAnswers(target),
     await panelFitsLongTitles(target),
+    await panelShowsChecks(target),
     await barShowsTabs(target),
     await barOverflows(target),
     await barShowsTheNote(target),

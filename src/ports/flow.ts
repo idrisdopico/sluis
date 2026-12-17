@@ -25,6 +25,10 @@ export type FlowTicket = {
   title: string;
   url: string;
   closed: boolean;
+  // The tracker's state name, e.g. In Review.
+  status?: string;
+  // Videos attached to the ticket.
+  videos?: number;
 };
 
 export type FlowProvider = {

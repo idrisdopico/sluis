@@ -414,3 +414,52 @@ body {
 .row[data-color] {
   box-shadow: inset 3px 0 0 var(--task);
 }
+
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.check {
+  padding: 1px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--track);
+  color: var(--secondary);
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.check[data-state='pass'] {
+  color: var(--done);
+}
+
+.check[data-state='todo'] {
+  color: var(--waiting);
+}
+
+.check[data-state='running'] {
+  color: var(--working);
+}
+
+.check[data-state='failed'] {
+  color: var(--failed);
+}
+
+button.check {
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px currentcolor;
+}
+
+button.check:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.row.selected .check {
+  background: #ffffff33;
+  color: var(--on-accent);
+}

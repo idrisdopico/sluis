@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createPluginFlow, createdTicket, pickWorktree, ticketFetchError } from '../src/adapters/flow/plugin';
+import { createPluginFlow, createdTicket, isVideo, pickWorktree, ticketFetchError } from '../src/adapters/flow/plugin';
 
 describe('createPluginFlow', () => {
   const flow = createPluginFlow({
@@ -93,5 +93,13 @@ describe('createdTicket', () => {
     expect(createdTicket('python3 "$J" get ABC-7', '{"key": "ABC-7"}')).toBeUndefined();
     expect(createdTicket('echo create', '{"key": "ABC-7"}')).toBeUndefined();
     expect(createdTicket('python3 scripts/jira.py create --file x.json', 'Error: 400')).toBeUndefined();
+  });
+});
+
+describe('isVideo', () => {
+  it('counts a ticket attachment as a video by its type or its name, not a screenshot', () => {
+    expect(isVideo({ filename: 'c01.webm', mimeType: 'application/octet-stream' })).toBe(true);
+    expect(isVideo({ filename: 'proof', mimeType: 'video/mp4' })).toBe(true);
+    expect(isVideo({ filename: 'shot.png', mimeType: 'image/png' })).toBe(false);
   });
 });

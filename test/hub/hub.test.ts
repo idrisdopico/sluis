@@ -21,13 +21,18 @@ import {
   openTab,
   openTabWithProgress,
   progressFile,
+  lastAssistantText,
   recordResumeId,
+  recordReview,
   recordSessionEvent,
+  refreshChecks,
+  runCheck,
   sessionContext,
 } from '../../src/cli/hub';
 import type { Hub } from '../../src/cli/hub';
 import type { OpenStep } from '../../src/domains/workspace';
 import type { FlowProgress } from '../../src/ports/flow';
+import type { PullRequest } from '../../src/ports/pull-requests';
 import type { TerminalLaunch } from '../../src/ports/terminal';
 import type { AppWindow } from '../../src/ports/windows';
 
@@ -61,6 +66,9 @@ function fakeHub(
     newWindowsLand = undefined as string | undefined,
     stuckWindows = [] as string[],
     windowsAppear = true,
+    pullRequest = undefined as PullRequest | undefined,
+    tracker = { status: 'In Progress', videos: 0 } as { status: string; videos: number },
+    head = undefined as string | undefined,
   } = {},
 ) {
   if (windows !== undefined) machine.windows = windows;
@@ -84,6 +92,7 @@ function fakeHub(
     focusedWindows: [] as string[],
     moved: [] as string[],
     worktrees: [] as string[],
+    comments: [] as string[],
     waits: 0,
   };
   const hub: Hub = {
@@ -109,7 +118,7 @@ function fakeHub(
       recentTickets: () => [],
       fetchTicket: ticket => {
         calls.fetched += 1;
-        return { ticket, title: 'Promo row', url: `https://tracker/browse/${ticket}`, closed };
+        return { ticket, title: 'Promo row', url: `https://tracker/browse/${ticket}`, closed, ...tracker };
       },
       workDir: () => '/repo/worktrees/abc-1',
       createdTicket: () => undefined,
@@ -160,10 +169,15 @@ function fakeHub(
     },
     repository: {
       currentBranch: () => undefined,
+      headCommit: () => head,
       topLevel: () => undefined,
       gitAlias: () => undefined,
       pendingWork: () => pendingWork,
       freshDetachedWorktree: (checkout, dir) => calls.worktrees.push(`${checkout} ${dir}`),
+    },
+    pullRequests: {
+      forTicket: () => pullRequest,
+      comment: (number, body) => calls.comments.push(`#${number} ${body}`),
     },
   };
   return { hub, calls };
@@ -1171,5 +1185,113 @@ describe('another session in a ticket\'s tab', () => {
     expect(fs.existsSync(path.join(stateDir, 'sessions', 'ABC-1.2.json'))).toBe(false);
     openTab(hub, 'ABC-1');
     expect(listTabs(hub)[0]?.sessions).toBeUndefined();
+  });
+});
+
+describe('the checks that prove a ticket is done', () => {
+  const HEAD = 'c'.repeat(40);
+  const green = (overrides: Partial<PullRequest> = {}): PullRequest => ({
+    number: 7,
+    url: 'https://github.com/o/r/pull/7',
+    state: 'open',
+    draft: true,
+    head: HEAD,
+    checks: [{ name: 'lint', result: 'success' }, { name: 'e2e (on demand)', result: 'success' }],
+    changeset: false,
+    videos: 1,
+    ...overrides,
+  });
+  const report = '## PR review: feat/ABC-1\n\n### 🔴 Blocking (0)\n### 🟡 Should fix (1)';
+  const contextFile = () => path.join(stateDir, 'context', 'ABC-1.md');
+  const tabOf = (hub: Hub) => listTabs(hub).find(tab => tab.task.ticket === 'ABC-1');
+
+  it('shows no checks before they were read', () => {
+    const { hub } = fakeHub('ready', true, false, { pullRequest: green() });
+    openTab(hub, 'ABC-1');
+
+    expect(tabOf(hub)?.checks).toBeUndefined();
+    expect(tabOf(hub)?.status).toBe('done');
+  });
+
+  it('keeps a ticket the flow handed off waiting for you while checks are left', () => {
+    const { hub } = fakeHub('ready', true, false, { pullRequest: green(), tracker: { status: 'In Review', videos: 0 } });
+    openTab(hub, 'ABC-1');
+
+    expect(refreshChecks(hub)).toEqual(['ABC-1: 4/5 checks passed']);
+    expect(tabOf(hub)).toMatchObject({ status: 'waiting', detail: 'Not done yet: Review' });
+  });
+
+  it("is done once the review of the PR's head commit is in", () => {
+    const { hub } = fakeHub('ready', true, false, { pullRequest: green(), tracker: { status: 'In Review', videos: 0 } });
+    openTab(hub, 'ABC-1');
+    refreshChecks(hub);
+
+    expect(recordReview(hub, contextFile(), report, HEAD)).toBe(true);
+    expect(tabOf(hub)).toMatchObject({ status: 'done', detail: 'PR ready for review · every check passed' });
+  });
+
+  it('asks for the review again after a new commit', () => {
+    const { hub } = fakeHub('ready', true, false, { pullRequest: green({ head: 'd'.repeat(40) }), tracker: { status: 'In Review', videos: 0 } });
+    openTab(hub, 'ABC-1');
+    recordReview(hub, contextFile(), report, HEAD);
+    refreshChecks(hub);
+
+    expect(tabOf(hub)?.checks?.find(check => check.id === 'review')?.state).toBe('todo');
+  });
+
+  it('records nothing for a turn that did not end in a review report', () => {
+    const { hub } = fakeHub('ready', true, false);
+    openTab(hub, 'ABC-1');
+
+    expect(recordReview(hub, contextFile(), 'Done: I pushed the fix.', HEAD)).toBe(false);
+    expect(recordReview(hub, contextFile(), report, undefined)).toBe(false);
+  });
+
+  it('keeps what GitHub said last when it does not answer', () => {
+    const { hub } = fakeHub('ready', true, false, { pullRequest: green() });
+    openTab(hub, 'ABC-1');
+    refreshChecks(hub);
+    const offline: Hub = { ...hub, pullRequests: { ...hub.pullRequests, forTicket: () => { throw new Error('no network'); } } };
+
+    expect(refreshChecks(offline)).toEqual(['ABC-1: 3/5 checks passed (GitHub: no network)']);
+    expect(tabOf(offline)?.checks?.find(check => check.id === 'ci')?.state).toBe('pass');
+  });
+
+  it('skips ideas and sessions of your own', () => {
+    const { hub } = fakeHub('ready', true, false, { pullRequest: green() });
+    openSession(hub, '');
+
+    expect(refreshChecks(hub)).toEqual([]);
+  });
+
+  it("comments /e2e on the ticket's open PR, and refuses without one", () => {
+    const { hub, calls } = fakeHub('ready', true, false, { pullRequest: green() });
+    openTab(hub, 'ABC-1');
+
+    expect(() => runCheck(hub, 'ABC-1', 'e2e')).toThrow('ABC-1 has no PR yet.');
+    refreshChecks(hub);
+    expect(runCheck(hub, 'ABC-1', 'e2e')).toBe('Asked for /e2e on PR #7.');
+    expect(calls.comments).toEqual(['#7 /e2e']);
+  });
+
+  it('does not comment on a merged PR', () => {
+    const { hub, calls } = fakeHub('ready', true, false, { pullRequest: green({ state: 'merged' }) });
+    openTab(hub, 'ABC-1');
+    refreshChecks(hub);
+
+    expect(() => runCheck(hub, 'ABC-1', 'alpha')).toThrow('PR #7 of ABC-1 is merged.');
+    expect(calls.comments).toEqual([]);
+  });
+
+  it("reads the agent's last message from its transcript", () => {
+    const transcript = [
+      JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'first' }] } }),
+      JSON.stringify({ type: 'user', message: { content: 'go on' } }),
+      JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: report }] } }),
+      JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash' }] } }),
+      '{"half',
+    ].join('\n');
+
+    expect(lastAssistantText(transcript)).toBe(report);
   });
 });

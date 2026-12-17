@@ -523,6 +523,23 @@ Each smoke check was broken once on purpose: without the panel hide, without the
 
 Still by hand: clicks through the empty part of the window (B32), the fan-out on hover (B40), closing a real tab (B12, B15, they start an agent), and everything marked "not run".
 
+### A14. The checks that prove a ticket is done
+
+Must hold:
+- **Which checks:** CI green, `/review-pr` on the PR's head commit, `/e2e` passed, `/alpha` released (only when the PR adds a changeset), a video on the PR or the ticket, and the ticket in the hand-off state or done.
+- **Evidence only:** a check passes on GitHub's results for the PR's head commit, the tracker, or a review report a hook saw. A push after `/e2e` or `/review-pr` asks for it again.
+- **Status:** a ticket the flow calls done waits for you while a check is left, fails on a failed one, and works while one runs. Only with every check passed is it done.
+- **Reading:** `sluis checks` asks GitHub and the tracker once a minute, from the app; a source that does not answer keeps what it said last. The tabs refresh reads the saved result and asks nothing.
+- **Asking:** a `/e2e` or `/alpha` chip on an open PR is a button; a click comments the command on the PR and does not open the tab.
+
+Covered by tests:
+
+- **`pnpm check`:** each rule (`test/hub/done-checks.test.ts`), reading `gh pr list` output: the ticket's PR, a check's latest run, cancelled runs, the changeset and videos (`test/hub/github-pull-requests.test.ts`), the hub reading, keeping and commenting (`test/hub/hub.test.ts`), and the Stop hook recording a report with the commit it reviewed (`test/cli/cli.test.ts`). Each was broken once on purpose.
+- **The smoke run:** a row draws its chips, and a click on `/e2e` asks for it and opens nothing; without the click's own branch the row opened.
+- **Once by hand, read-only, 2026-12-17:** three real PRs through the GitHub reader: a merged one, one with failing CI, one with checks running and `/e2e` passed.
+
+Still by hand: a real `/e2e` click, and the review recorded at the end of a real `/review-pr` turn. A bare attachment link counts as a video; a screenshot uploaded with `gh --attach` looks the same and would count too.
+
 ## Where the test fake differs from the real systems
 
 The fake hub in `test/hub/hub.test.ts` (`fakeHub`) is the only stand-in for AeroSpace, the terminal and the browser. It keeps one desktop per test (windows and focus) that every `fakeHub` shares, as runs of the CLI share the real one: the window count follows the windows, and focusing a window moves you to its workspace.

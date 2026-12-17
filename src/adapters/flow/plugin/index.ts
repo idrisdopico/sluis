@@ -49,6 +49,10 @@ function required(value: string | undefined, name: string): string {
   return value;
 }
 
+export function isVideo(attachment: { filename?: string; mimeType?: string }): boolean {
+  return (attachment.mimeType ?? '').startsWith('video/') || /\.(webm|mp4|mov)$/i.test(attachment.filename ?? '');
+}
+
 const CREATED_KEY = /^[A-Z][A-Z0-9]+-\d+$/;
 
 export function createdTicket(command: string, output: string): { ticket: string; url: string } | undefined {
@@ -153,12 +157,16 @@ export function createPluginFlow({
         summary?: string;
         url?: string;
         statusCategory?: string;
+        status?: string;
+        attachments?: { filename?: string; mimeType?: string }[];
       };
       return {
         ticket: issue.key ?? ticket,
         title: issue.summary ?? ticket,
         url: issue.url ?? '',
         closed: issue.statusCategory === 'done',
+        ...(typeof issue.status === 'string' ? { status: issue.status } : {}),
+        videos: (issue.attachments ?? []).filter(isVideo).length,
       };
     },
     createdTicket,

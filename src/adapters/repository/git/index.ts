@@ -32,6 +32,14 @@ export function createGitRepository(): Repository {
         return undefined;
       }
     },
+    headCommit: dir => {
+      try {
+        const commit = git(dir, ['rev-parse', 'HEAD']);
+        return /^[0-9a-f]{40}$/.test(commit) ? commit : undefined;
+      } catch {
+        return undefined;
+      }
+    },
     topLevel: dir => {
       try {
         const top = git(dir, ['rev-parse', '--show-toplevel']);

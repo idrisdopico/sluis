@@ -22,6 +22,7 @@ export type SluisBridge = {
   closeCheck: (ticket: string) => Promise<string[]>;
   close: (ticket: string) => Promise<CliResult>;
   another: (ticket: string) => Promise<CliResult>;
+  runCheck: (ticket: string, check: 'e2e' | 'alpha') => Promise<CliResult>;
   focusWindow: (id: string) => Promise<CliResult>;
   goMain: () => Promise<CliResult>;
   hide: () => void;

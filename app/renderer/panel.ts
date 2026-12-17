@@ -1,4 +1,4 @@
-import type { TabStatus, TabWindow } from '../../src/domains/status';
+import type { DoneCheck, TabStatus, TabWindow } from '../../src/domains/status';
 
 import { MAIN_WORKSPACE } from '../../src/domains/workspace/open-plan';
 import { ticketFromPaste } from '../../src/domains/workspace/ticket-key';
@@ -57,6 +57,25 @@ function appChips(windows: readonly TabWindow[]): HTMLElement {
   for (const window of windows) counts.set(window.app, (counts.get(window.app) ?? 0) + 1);
   const chips = element('div', 'apps');
   for (const [app, count] of counts) chips.append(element('span', 'app', count > 1 ? `${app} ×${count}` : app));
+  return chips;
+}
+
+const CHECK_MARK: Record<DoneCheck['state'], string> = { pass: '✓', todo: '○', running: '◌', failed: '✕' };
+
+// What proves the ticket is done. One the developer can ask for with a click is a button.
+function checkChips(ticket: string, checks: readonly DoneCheck[]): HTMLElement {
+  const chips = element('div', 'checks');
+  for (const check of checks) {
+    const chip = element(check.run !== undefined ? 'button' : 'span', 'check', `${CHECK_MARK[check.state]} ${check.label}`);
+    chip.dataset.state = check.state;
+    chip.title = check.run !== undefined ? `${check.detail}. Click to comment /${check.run} on the PR.` : check.detail;
+    if (check.run !== undefined && chip instanceof HTMLButtonElement) {
+      chip.type = 'button';
+      chip.dataset.run = check.run;
+      chip.dataset.ticket = ticket;
+    }
+    chips.append(chip);
+  }
   return chips;
 }
 
@@ -129,6 +148,7 @@ function rowNode(row: Row, isSelected: boolean): HTMLLIElement {
     }
     line.append(element('span', 'key', tab.task.ticket), element('span', 'title', tab.title));
     main.append(line, element('div', 'detail', `${LABEL[tab.status]} · ${tab.detail}`));
+    if (tab.checks !== undefined) main.append(checkChips(tab.task.ticket, tab.checks));
     if (tab.windows.length > 0) main.append(appChips(tab.windows));
     if (tab.draft !== 'session') side.append(stageBar(tab.task.stageIndex));
     if (row.position <= 9) side.append(element('span', 'hint', `⌥${row.position}`));
@@ -265,7 +285,20 @@ document.addEventListener('keydown', event => {
   if (step.handled) event.preventDefault();
   apply(step);
 });
+async function runCheck(button: HTMLElement): Promise<void> {
+  const { ticket, run } = button.dataset;
+  if (ticket === undefined || (run !== 'e2e' && run !== 'alpha')) return;
+  button.setAttribute('disabled', '');
+  const result = await sluis.runCheck(ticket, run);
+  say(result.message, !result.ok);
+}
+
 function clicked(event: MouseEvent): void {
+  const button = event.target instanceof Element ? event.target.closest<HTMLElement>('button[data-run]') : null;
+  if (button !== null) {
+    void runCheck(button);
+    return;
+  }
   const row = event.target instanceof Element ? event.target.closest<HTMLElement>('li.row') : null;
   apply(onClick(state, Number(row?.dataset.index ?? -1)));
 }

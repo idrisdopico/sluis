@@ -538,6 +538,18 @@ Covered by tests:
 - **The smoke run:** a row draws its chips, and a click on `/e2e` asks for it and opens nothing; without the click's own branch the row opened.
 - **Once by hand, read-only, 2026-12-17:** three real PRs through the GitHub reader: a merged one, one with failing CI, one with checks running and `/e2e` passed.
 
+### A15. From a ticket to its PR and its agent
+
+Must hold:
+- **PR:** once Sluis has read a ticket's PR, its row has a `PR #n` button (and ⌘P on the selected row). It shows the PR in the browser on the ticket's workspace and switches there; a window of that PR already on the workspace is focused instead of opening another.
+- **Agent:** every ticket row has an `Agent` button (one per session, `Agent 2` and so on, when there are more), and ⌘T goes to the first. It focuses that agent's terminal; when its window is not known, it opens the tab, which brings the terminal forward.
+- **Neither click opens the row.**
+
+Covered by tests:
+
+- **`pnpm check`:** the hub opening and reusing the PR window and refusing without a PR (`test/hub/hub.test.ts`), and ⌘P and ⌘T on each kind of row (`test/hub/panel-model.test.ts`). Each was broken once on purpose.
+- **The smoke run:** a row draws `PR #7` and `Agent`, and their clicks ask for the PR and the terminal's window and open nothing; without the click's own branch the row opened too.
+
 Still by hand: a real `/e2e` click, and the review recorded at the end of a real `/review-pr` turn. A bare attachment link counts as a video; a screenshot uploaded with `gh --attach` looks the same and would count too.
 
 ## Where the test fake differs from the real systems

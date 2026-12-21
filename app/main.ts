@@ -461,6 +461,19 @@ ipcMain.handle('run-check', async (_event, value: unknown, check: unknown): Prom
   if (result.ok) setTimeout(() => void readChecks(), AFTER_COMMAND_MS);
   return { ok: result.ok, message: result.message };
 });
+ipcMain.handle('open-pr', async (event, value: unknown): Promise<CliResult> => {
+  const ticket = ticketArg(value);
+  if (ticket === undefined) return { ok: false, message: 'Not a ticket key.' };
+  if (event.sender === live(bar)?.webContents) panel?.hide();
+  if (smoke) {
+    smokeOpens.push(`pr ${ticket}`);
+    return { ok: true, message: '' };
+  }
+  const result = await runCli(['pr', ticket]);
+  void watchFocus();
+  if (result.ok) panel?.hide();
+  return { ok: result.ok, message: result.message };
+});
 ipcMain.handle('close-check', async (_event, value: unknown): Promise<string[]> => {
   const ticket = ticketArg(value);
   if (ticket === undefined) return ['Not a ticket key.'];

@@ -32,6 +32,8 @@ export type Action =
   | { type: 'close'; ticket: string }
   | { type: 'check'; ticket: string }
   | { type: 'another'; ticket: string }
+  | { type: 'pr'; ticket: string }
+  | { type: 'session'; ticket: string; windowId?: string }
   | { type: 'hide' };
 
 export type Step = { state: PanelState; action?: Action; handled: boolean };
@@ -187,6 +189,16 @@ function startAnother(state: PanelState): Step {
   return { state: without(state, 'confirm'), action: { type: 'another', ticket: row.tab.task.ticket }, handled: true };
 }
 
+// Straight to the ticket's PR, or to its agent's terminal: without its window, the tab opens.
+function jump(state: PanelState, to: 'pr' | 'session'): Step {
+  const row = selectedRow(state);
+  if (row?.kind !== 'tab') return { state, handled: true };
+  const { tab } = row;
+  const ticket = tab.task.ticket;
+  if (to === 'pr') return tab.pullRequest === undefined ? { state, handled: true } : { state, action: { type: 'pr', ticket }, handled: true };
+  return { state, action: { type: 'session', ticket, ...(tab.terminalId !== undefined ? { windowId: tab.terminalId } : {}) }, handled: true };
+}
+
 export function onKey(before: PanelState, { key, meta, caretAtEnd }: Key): Step {
   const state = { ...before, startOnCurrent: false };
   if (key === 'ArrowDown' || key === 'ArrowUp') {
@@ -202,6 +214,8 @@ export function onKey(before: PanelState, { key, meta, caretAtEnd }: Key): Step 
   if (key === 'Enter') return enter(state);
   if (key === 'Backspace' && meta) return startClose(state);
   if (key.toLowerCase() === 'n' && meta) return startAnother(state);
+  if (key.toLowerCase() === 'p' && meta) return jump(state, 'pr');
+  if (key.toLowerCase() === 't' && meta) return jump(state, 'session');
   if (key === 'Escape') return escape(state);
   return { state, handled: false };
 }

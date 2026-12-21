@@ -169,6 +169,30 @@ async function panelShowsChecks({ panel, opens }: SmokeApp): Promise<Check> {
   return { ...check, shown: `${drawn} | ${said} | ${opens().length === before ? 'opened nothing' : `opened ${opens().at(-1) ?? ''}`}` };
 }
 
+// A ticket row takes you to its PR and its agent, and neither click opens the tab itself.
+async function panelJumps({ panel, opens }: SmokeApp): Promise<Check> {
+  const check = { name: 'panel, to the PR and the agent', expected: 'PR #7 Agent | pr ABC-5, window 42' };
+  const window = panel();
+  if (window === undefined) return { ...check, shown: 'no panel window' };
+  const before = opens().length;
+  const script = `(() => {
+      const row = [...document.querySelectorAll('.row')].find(r => r.textContent.includes('ABC-5'));
+      if (!row) return '';
+      const buttons = [...row.querySelectorAll('button.jump')];
+      buttons.forEach(button => button.click());
+      return buttons.map(button => button.textContent).join(' ');
+    })()`;
+  // A refresh from the real tabs can land in between: send the tab again until it shows.
+  let drawn = '';
+  for (let attempt = 0; attempt < 10 && drawn === ''; attempt += 1) {
+    window.webContents.send('tabs', [{ ...barTab('ABC-5', 'working', 'Building'), pullRequest: 7, terminalId: '42' }]);
+    await wait(100);
+    drawn = await ask(window, script);
+  }
+  await wait(300);
+  return { ...check, shown: `${drawn} | ${opens().slice(before).join(', ')}` };
+}
+
 const tileKeys = `[...document.querySelectorAll('#tabs > .item')].map(item => item.dataset.ticket)`;
 
 // The dock draws the tabs it is sent, and its clock runs on a page that never has focus.
@@ -328,6 +352,7 @@ export async function smokeApp(target: SmokeApp): Promise<void> {
   const checks = [await overlayShowsSteps(target), await panelKeepsSearch(target), await moveWindowAnswers(target),
     await panelFitsLongTitles(target),
     await panelShowsChecks(target),
+    await panelJumps(target),
     await barShowsTabs(target),
     await barOverflows(target),
     await barShowsTheNote(target),

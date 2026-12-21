@@ -1,9 +1,9 @@
-import type { DoneCheck, TabStatus, TabWindow } from '../../src/domains/status';
+import type { DoneCheck, TabStatus, TabView, TabWindow } from '../../src/domains/status';
 
 import { MAIN_WORKSPACE } from '../../src/domains/workspace/open-plan';
 import { ticketFromPaste } from '../../src/domains/workspace/ticket-key';
 
-import type { SluisBridge } from '../bridge';
+import type { CliResult, SluisBridge } from '../bridge';
 import { isCurrent } from '../current-tab';
 import { checked, emptyPanel, onClick, onKey, panelLayout, panelRows, shown, withQuery, withTabs } from '../panel-model';
 import type { Action, Item, PanelState, Row, Step } from '../panel-model';
@@ -79,6 +79,27 @@ function checkChips(ticket: string, checks: readonly DoneCheck[]): HTMLElement {
   return chips;
 }
 
+function jumpButton(text: string, title: string, data: Record<string, string>): HTMLButtonElement {
+  const button = element('button', 'jump', text);
+  button.type = 'button';
+  button.title = title;
+  Object.assign(button.dataset, data);
+  return button;
+}
+
+// Straight to what the tab is about: its PR in the browser, its agent's terminal.
+function jumpButtons(tab: TabView): HTMLElement {
+  const jumps = element('div', 'jumps');
+  const ticket = tab.task.ticket;
+  if (tab.pullRequest !== undefined) jumps.append(jumpButton(`PR #${tab.pullRequest}`, 'Show the PR in the browser (⌘P)', { pr: ticket }));
+  const sessions = tab.sessions ?? [{ number: 1, ...(tab.terminalId !== undefined ? { windowId: tab.terminalId } : {}) }];
+  for (const { number, windowId } of sessions) {
+    const label = sessions.length > 1 ? `Agent ${number}` : 'Agent';
+    jumps.append(jumpButton(label, number === 1 ? "Go to the agent's terminal (⌘T)" : `Go to agent ${number}'s terminal`, windowId !== undefined ? { window: windowId } : { open: ticket }));
+  }
+  return jumps;
+}
+
 function windowNode(row: Extract<Row, { kind: 'window' }>, isSelected: boolean): HTMLLIElement {
   const item = element('li', isSelected ? 'row window selected' : 'row window');
   item.setAttribute('role', 'option');
@@ -150,6 +171,7 @@ function rowNode(row: Row, isSelected: boolean): HTMLLIElement {
     main.append(line, element('div', 'detail', `${LABEL[tab.status]} · ${tab.detail}`));
     if (tab.checks !== undefined) main.append(checkChips(tab.task.ticket, tab.checks));
     if (tab.windows.length > 0) main.append(appChips(tab.windows));
+    main.append(jumpButtons(tab));
     if (tab.draft !== 'session') side.append(stageBar(tab.task.stageIndex));
     if (row.position <= 9) side.append(element('span', 'hint', `⌥${row.position}`));
   }
@@ -192,7 +214,7 @@ function render(): void {
   hints.replaceChildren(
     ...(state.confirm !== undefined
       ? [hint(`⏎ Close ${state.confirm.ticket}`), hint('esc Keep it open')]
-      : [hint('⏎ Open'), hint(state.expanded !== undefined ? '← Hide windows' : '→ Windows'), hint('⌘N Another session'), hint('⌘⌫ Close tab'), hint('↑↓ Select'), hint('⌥0 Main'), hint('esc Hide')]),
+      : [hint('⏎ Open'), hint(state.expanded !== undefined ? '← Hide windows' : '→ Windows'), hint('⌘P PR'), hint('⌘T Agent'), hint('⌘N Another session'), hint('⌘⌫ Close tab'), hint('↑↓ Select'), hint('⌥0 Main'), hint('esc Hide')]),
   );
 }
 
@@ -252,12 +274,19 @@ async function check(ticket: string): Promise<void> {
   render();
 }
 
+async function jumpTo(result: Promise<CliResult>): Promise<void> {
+  const { ok, message: text } = await result;
+  if (!ok) say(text, true);
+}
+
 function perform(action: Action | undefined): void {
   if (action === undefined) return;
   if (action.type === 'open') void open(action.row);
   else if (action.type === 'close') void close(action.ticket);
   else if (action.type === 'check') void check(action.ticket);
   else if (action.type === 'another') void sluis.another(action.ticket);
+  else if (action.type === 'pr') void jumpTo(sluis.openPullRequest(action.ticket));
+  else if (action.type === 'session') void jumpTo(action.windowId !== undefined ? sluis.focusWindow(action.windowId) : sluis.open(action.ticket));
   else sluis.hide();
 }
 
@@ -294,6 +323,14 @@ async function runCheck(button: HTMLElement): Promise<void> {
 }
 
 function clicked(event: MouseEvent): void {
+  const jump = event.target instanceof Element ? event.target.closest<HTMLElement>('button.jump') : null;
+  if (jump !== null) {
+    const { pr, window: windowId, open: ticket } = jump.dataset;
+    if (pr !== undefined) void jumpTo(sluis.openPullRequest(pr));
+    else if (windowId !== undefined) void jumpTo(sluis.focusWindow(windowId));
+    else if (ticket !== undefined) void jumpTo(sluis.open(ticket));
+    return;
+  }
   const button = event.target instanceof Element ? event.target.closest<HTMLElement>('button[data-run]') : null;
   if (button !== null) {
     void runCheck(button);

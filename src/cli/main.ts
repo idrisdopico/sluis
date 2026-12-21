@@ -27,6 +27,7 @@ import {
   recordResumeId,
   recordReview,
   refreshChecks,
+  openPullRequest,
   runCheck,
   sessionContext,
   sessionMarker,
@@ -47,6 +48,7 @@ const USAGE = [
   '       sluis workspace-changed <from> <to>   AeroSpace callback: brings the browser to you',
   '       sluis checks                      read each ticket\'s PR and tracker for what proves it is done',
   '       sluis check <ticket> <e2e|alpha>  comment /e2e or /alpha on the ticket\'s PR',
+  '       sluis pr <ticket>                 show the ticket\'s PR in the browser, on its workspace',
   '       sluis close <ticket> [--force]    close the tab and its windows; asks first when work is left',
   '       sluis close <ticket> --check      print what closing would warn about, as JSON',
   `       sluis approve <${GATES.join('|')}> <ticket-or-branch>`,
@@ -235,6 +237,10 @@ function run(args: string[]): number {
   }
   if (command === 'check' && first && isCommandCheck(second)) {
     console.log(runCheck(createHub(loadHubConfig()), first.toUpperCase(), second));
+    return 0;
+  }
+  if (command === 'pr' && first) {
+    console.log(openPullRequest(createHub(loadHubConfig()), first.toUpperCase()));
     return 0;
   }
   if (command === 'window' && first !== undefined && /^\d+$/.test(first)) {

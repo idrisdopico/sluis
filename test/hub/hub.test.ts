@@ -17,6 +17,7 @@ import {
   listTabs,
   markingOwnFocus,
   openIdea,
+  openPullRequest,
   openSession,
   openTab,
   openTabWithProgress,
@@ -1262,6 +1263,28 @@ describe('the checks that prove a ticket is done', () => {
     openSession(hub, '');
 
     expect(refreshChecks(hub)).toEqual([]);
+  });
+
+  it("shows the ticket's PR on its workspace, reusing a window that already has it", () => {
+    const { hub, calls } = fakeHub('ready', true, false, { pullRequest: green() });
+    openTab(hub, 'ABC-1');
+    expect(() => openPullRequest(hub, 'ABC-1')).toThrow('ABC-1 has no PR yet.');
+    refreshChecks(hub);
+    expect(tabOf(hub)?.pullRequest).toBe(7);
+    hub.windows.focusWorkspace('main');
+    const opened = calls.browsers.length;
+
+    expect(openPullRequest(hub, 'ABC-1')).toBe('Opened PR #7 of ABC-1.');
+    expect(calls.browsers.slice(opened)).toEqual(['https://github.com/o/r/pull/7']);
+    const page = machine.windows.at(-1);
+    expect(page).toMatchObject({ workspace: 'ABC-1', app: 'Browser' });
+    expect(machine.focusedWindow).toBe(page?.id);
+
+    machine.windows = machine.windows.map(window => (window.id === page?.id ? { ...window, title: 'Promo row · Pull Request #7 · o/r' } : window));
+    hub.windows.focusWorkspace('main');
+    expect(openPullRequest(hub, 'ABC-1')).toBe('Showing PR #7 of ABC-1.');
+    expect(calls.browsers.length).toBe(opened + 1);
+    expect(machine.focusedWindow).toBe(page?.id);
   });
 
   it("comments /e2e on the ticket's open PR, and refuses without one", () => {

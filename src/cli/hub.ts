@@ -844,6 +844,7 @@ function withProgress(
 
 const withSession = (session: AgentSession | undefined) => (session !== undefined ? { session } : {});
 const withChecks = (checks: DoneCheck[] | undefined) => (checks !== undefined ? { checks } : {});
+const withPullRequest = (pullRequest: number | undefined) => (pullRequest !== undefined ? { pullRequest } : {});
 const withExtraSessions = (extraSessions: ExtraSession[]) => (extraSessions.length > 0 ? { extraSessions } : {});
 
 export function listTabs(hub: Hub): TabView[] {
@@ -867,6 +868,7 @@ export function listTabs(hub: Hub): TabView[] {
         })),
       ),
       ...withChecks(tab.idea === undefined && tab.free !== true ? ticketChecks(hub, tab.ticket) : undefined),
+      ...withPullRequest(tab.idea === undefined && tab.free !== true ? readFacts(hub, tab.ticket)?.pr?.number : undefined),
       windows: windows
         .filter(window => window.workspace === tab.workspace)
         .map(({ id, app, title }) => ({ id, app, title })),
@@ -1017,6 +1019,25 @@ export function runCheck(hub: Hub, ticket: string, check: CommandCheck): string 
   if (pr.state !== 'open') throw new Error(`PR #${pr.number} of ${ticket} is ${pr.state}.`);
   hub.pullRequests.comment(pr.number, `/${check}`);
   return `Asked for /${check} on PR #${pr.number}.`;
+}
+
+// A window of the PR already on the tab's workspace is reused: GitHub puts the number in its title.
+export function openPullRequest(hub: Hub, ticket: string): string {
+  const tab = hub.tabs.list().find(stored => stored.ticket === ticket);
+  if (tab === undefined) throw new Error(`${ticket} has no tab.`);
+  const pr = readFacts(hub, ticket)?.pr;
+  if (pr === undefined) throw new Error(`${ticket} has no PR yet.`);
+  const shown = hub.windows
+    .windows()
+    .find(window => window.app === hub.config.browserApp && window.workspace === tab.workspace && window.title.includes(`Pull Request #${pr.number}`));
+  switchToWorkspace(hub, tab.workspace);
+  if (shown !== undefined) {
+    hub.windows.focusWindow(shown.id);
+    return `Showing PR #${pr.number} of ${ticket}.`;
+  }
+  const [opened] = openOnWorkspace(hub, hub.config.browserApp, tab.workspace, () => hub.browser.openWindow(pr.url));
+  if (opened !== undefined) hub.windows.focusWindow(opened);
+  return `Opened PR #${pr.number} of ${ticket}.`;
 }
 
 // The text of the last message the agent wrote, from the end of its transcript (JSON lines).

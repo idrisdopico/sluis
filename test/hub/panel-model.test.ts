@@ -168,6 +168,27 @@ describe('the selection across a refresh', () => {
   });
 });
 
+describe("jumping to a ticket's PR or agent", () => {
+  const tabs = [tab('ABC-1', { pullRequest: 7, terminalId: '42' }), tab('ABC-2')];
+
+  it("shows the PR on ⌘P, only once Sluis knows it", () => {
+    expect(press(select(panel({ tabs }), 'ABC-1'), 'p', true).action).toEqual({ type: 'pr', ticket: 'ABC-1' });
+    const step = press(select(panel({ tabs }), 'ABC-2'), 'p', true);
+    expect(step.action).toBeUndefined();
+    expect(step.handled).toBe(true);
+  });
+
+  it("goes to the agent's terminal on ⌘T, or opens the tab when its window is not known", () => {
+    expect(press(select(panel({ tabs }), 'ABC-1'), 't', true).action).toEqual({ type: 'session', ticket: 'ABC-1', windowId: '42' });
+    expect(press(select(panel({ tabs }), 'ABC-2'), 't', true).action).toEqual({ type: 'session', ticket: 'ABC-2' });
+  });
+
+  it('does nothing on main, New session, or without ⌘', () => {
+    for (const row of ['main', 'session']) expect(press(select(panel({ tabs }), row), 't', true).action).toBeUndefined();
+    expect(press(select(panel({ tabs }), 'ABC-1'), 'p').action).toBeUndefined();
+  });
+});
+
 describe('another session from the panel', () => {
   it('asks for another session of the selected ticket on ⌘N', () => {
     expect(press(select(panel(), 'ABC-2'), 'n', true).action).toEqual({ type: 'another', ticket: 'ABC-2' });

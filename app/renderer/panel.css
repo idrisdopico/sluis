@@ -463,3 +463,30 @@ button.check:disabled {
   background: #ffffff33;
   color: var(--on-accent);
 }
+
+.jumps {
+  display: flex;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.jump {
+  padding: 1px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--track);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.jump:hover {
+  box-shadow: inset 0 0 0 1px currentcolor;
+}
+
+.row.selected .jump {
+  background: #ffffff33;
+  color: var(--on-accent);
+}

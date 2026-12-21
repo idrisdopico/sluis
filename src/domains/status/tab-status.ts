@@ -31,6 +31,8 @@ export type Tab = {
   draft?: 'idea' | 'session';
   // What still has to be true before the ticket counts as done; only for a ticket with facts read.
   checks?: DoneCheck[];
+  // The number of the ticket's PR, once Sluis has read it.
+  pullRequest?: number;
 };
 
 export type SessionView = { number: number; windowId?: string; status: TabStatus; detail: string };

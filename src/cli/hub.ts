@@ -1021,7 +1021,7 @@ export function runCheck(hub: Hub, ticket: string, check: CommandCheck): string 
   return `Asked for /${check} on PR #${pr.number}.`;
 }
 
-// A window of the PR already on the tab's workspace is reused: GitHub puts the number in its title.
+// The PR's window from the last time is reused while it is still on the tab's workspace.
 export function openPullRequest(hub: Hub, ticket: string): string {
   const tab = hub.tabs.list().find(stored => stored.ticket === ticket);
   if (tab === undefined) throw new Error(`${ticket} has no tab.`);
@@ -1029,14 +1029,16 @@ export function openPullRequest(hub: Hub, ticket: string): string {
   if (pr === undefined) throw new Error(`${ticket} has no PR yet.`);
   const shown = hub.windows
     .windows()
-    .find(window => window.app === hub.config.browserApp && window.workspace === tab.workspace && window.title.includes(`Pull Request #${pr.number}`));
+    .find(window => window.id === tab.pullRequestWindow && window.app === hub.config.browserApp && window.workspace === tab.workspace);
   switchToWorkspace(hub, tab.workspace);
   if (shown !== undefined) {
     hub.windows.focusWindow(shown.id);
     return `Showing PR #${pr.number} of ${ticket}.`;
   }
   const [opened] = openOnWorkspace(hub, hub.config.browserApp, tab.workspace, () => hub.browser.openWindow(pr.url));
-  if (opened !== undefined) hub.windows.focusWindow(opened);
+  if (opened === undefined) return `Asked ${hub.config.browserApp} for PR #${pr.number} of ${ticket}; its window did not show up.`;
+  hub.tabs.save({ ...tab, pullRequestWindow: opened });
+  hub.windows.focusWindow(opened);
   return `Opened PR #${pr.number} of ${ticket}.`;
 }
 

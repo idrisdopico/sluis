@@ -1280,11 +1280,14 @@ describe('the checks that prove a ticket is done', () => {
     expect(page).toMatchObject({ workspace: 'ABC-1', app: 'Browser' });
     expect(machine.focusedWindow).toBe(page?.id);
 
-    machine.windows = machine.windows.map(window => (window.id === page?.id ? { ...window, title: 'Promo row · Pull Request #7 · o/r' } : window));
     hub.windows.focusWorkspace('main');
     expect(openPullRequest(hub, 'ABC-1')).toBe('Showing PR #7 of ABC-1.');
     expect(calls.browsers.length).toBe(opened + 1);
     expect(machine.focusedWindow).toBe(page?.id);
+
+    machine.windows = machine.windows.filter(window => window.id !== page?.id);
+    expect(openPullRequest(hub, 'ABC-1')).toBe('Opened PR #7 of ABC-1.');
+    expect(calls.browsers.length).toBe(opened + 2);
   });
 
   it("comments /e2e on the ticket's open PR, and refuses without one", () => {

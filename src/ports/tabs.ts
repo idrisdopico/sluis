@@ -17,6 +17,8 @@ export type StoredTab = {
   terminalId?: string;
   // The ticket page's window, known the same way.
   browserId?: string;
+  // The window Sluis opened for the ticket's PR: browsers shorten window titles, so it is known by id.
+  pullRequestWindow?: string;
   // More agent terminals in the same workspace, numbered from 2, each with its window.
   sessions?: { number: number; terminalId?: string }[];
 };

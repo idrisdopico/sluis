@@ -541,13 +541,14 @@ Covered by tests:
 ### A15. From a ticket to its PR and its agent
 
 Must hold:
-- **PR:** once Sluis has read a ticket's PR, its row has a `PR #n` button (and ⌘P on the selected row). It shows the PR in the browser on the ticket's workspace and switches there; a window of that PR already on the workspace is focused instead of opening another.
+- **PR:** once Sluis has read a ticket's PR, its row has a `PR #n` button (and ⌘P on the selected row). It shows the PR in the browser on the ticket's workspace and switches there; the window Sluis opened for it last time is focused instead of opening another, while it is still on the workspace.
 - **Agent:** every ticket row has an `Agent` button (one per session, `Agent 2` and so on, when there are more), and ⌘T goes to the first. It focuses that agent's terminal; when its window is not known, it opens the tab, which brings the terminal forward.
 - **Neither click opens the row.**
 
 Covered by tests:
 
-- **`pnpm check`:** the hub opening and reusing the PR window and refusing without a PR (`test/hub/hub.test.ts`), and ⌘P and ⌘T on each kind of row (`test/hub/panel-model.test.ts`). Each was broken once on purpose.
+- **`pnpm check`:** the hub opening the PR window, reusing it, opening it again once it is closed, and refusing without a PR (`test/hub/hub.test.ts`), and ⌘P and ⌘T on each kind of row (`test/hub/panel-model.test.ts`). Each was broken once on purpose.
+- **Once by hand, 2026-12-21:** on a real ticket: the PR opened on its workspace and a second ask focused the same window; the `Agent` jump from main focused the terminal, and a tab without a known terminal opened onto it.
 - **The smoke run:** a row draws `PR #7` and `Agent`, and their clicks ask for the PR and the terminal's window and open nothing; without the click's own branch the row opened too.
 
 Still by hand: a real `/e2e` click, and the review recorded at the end of a real `/review-pr` turn. A bare attachment link counts as a video; a screenshot uploaded with `gh --attach` looks the same and would count too.

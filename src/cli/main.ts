@@ -16,6 +16,7 @@ import {
   createHub,
   followFocus,
   goToTab,
+  goToWorkspace,
   isCommandCheck,
   isSessionEvent,
   lastAssistantText,
@@ -42,6 +43,7 @@ const USAGE = [
   '       sluis idea <text>                 plan a new ticket from an idea, in a draft tab',
   '       sluis session [text]              a tab with an agent and no ticket; text is its first message',
   '       sluis go <0-9>                    switch to the tab at that place in the list; 0 is main',
+  '       sluis go <workspace>              switch to that workspace, as back and forward do',
   '       sluis tabs [--json | --alfred [query]]',
   '       sluis window <window-id>          focus that window, on whichever workspace it is',
   '       sluis session-context              SessionStart hook: the tab context of $SLUIS_CONTEXT',
@@ -255,6 +257,10 @@ function run(args: string[]): number {
   }
   if (command === 'go' && first !== undefined && /^[0-9]$/.test(first)) {
     console.log(goToTab(createHub(loadHubConfig()), Number(first)));
+    return 0;
+  }
+  if (command === 'go' && first !== undefined) {
+    console.log(goToWorkspace(createHub(loadHubConfig()), first));
     return 0;
   }
   if (command === 'close' && first && second === '--check') {

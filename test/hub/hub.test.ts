@@ -14,6 +14,7 @@ import {
   closeTab,
   followFocus,
   goToTab,
+  goToWorkspace,
   listTabs,
   markingOwnFocus,
   openBrowser,
@@ -554,6 +555,34 @@ describe('closing a tab', () => {
 
     expect(() => closeTab(hub, 'ABC-2')).toThrow('ABC-2 has no tab.');
     expect(calls.closedWorkspaces).toEqual([]);
+  });
+});
+
+describe('goToWorkspace', () => {
+  const win = (id: string, workspace: string, app = 'Browser') => ({ id, workspace, app, title: id });
+  const tabOn = (hub: Hub, ticket: string) =>
+    hub.tabs.save({ ticket, title: ticket, url: '', workspace: ticket, dir: '/repo', openedAt: new Date().toISOString() });
+
+  it('keeps you on the tab you went back to, even when its agent terminal takes the focus', () => {
+    const { hub } = fakeHub('building', true, false, {
+      windows: [win('t-1', 'ABC-1', 'iTerm2'), win('t-2', 'ABC-2', 'iTerm2')],
+      focusedWorkspace: 'ABC-1',
+      focusedWindow: 't-1',
+    });
+    tabOn(hub, 'ABC-1');
+    tabOn(hub, 'ABC-2');
+    const marked = { ...hub, windows: markingOwnFocus(hub.windows, path.join(stateDir, 'own-focus')) };
+
+    expect(goToWorkspace(marked, 'ABC-2')).toBe('Switched to ABC-2.');
+    expect(followFocus(marked, 'ABC-1', 'ABC-2')).toBe('Sluis made this switch.');
+    expect([machine.focusedWorkspace, machine.focusedWindow]).toEqual(['ABC-2', 't-2']);
+  });
+
+  it('stays put for a workspace that is gone', () => {
+    const { hub } = fakeHub('building', true, false, { focusedWorkspace: 'main' });
+
+    expect(goToWorkspace(hub, 'ABC-9')).toBe('There is no workspace ABC-9.');
+    expect(machine.focusedWorkspace).toBe('main');
   });
 });
 

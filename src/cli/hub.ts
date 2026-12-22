@@ -935,6 +935,13 @@ export function goToTab(hub: Hub, position: number): string {
   return `Switched to ${view.task.ticket}.`;
 }
 
+export function goToWorkspace(hub: Hub, workspace: string): string {
+  const known = workspace === MAIN_WORKSPACE || hub.windows.workspaces().includes(workspace) || hub.tabs.list().some(tab => tab.workspace === workspace);
+  if (!known) return `There is no workspace ${workspace}.`;
+  switchToWorkspace(hub, workspace);
+  return `Switched to ${workspace}.`;
+}
+
 export function closeChecks(hub: Hub, ticket: string, now = Date.now()): string[] {
   const tab = hub.tabs.list().find(stored => stored.ticket === ticket);
   if (tab === undefined) throw new Error(`${ticket} has no tab.`);

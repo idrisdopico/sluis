@@ -302,7 +302,7 @@ async function travel(by: -1 | 1): Promise<void> {
   focused = to;
   sendBar();
   panel?.hide();
-  await aerospace(['workspace', to]);
+  await runCli(['go', to]);
   focusLook.changed();
 }
 

@@ -16,6 +16,7 @@ import {
   goToTab,
   listTabs,
   markingOwnFocus,
+  openBrowser,
   openIdea,
   openPullRequest,
   openSession,
@@ -1334,6 +1335,20 @@ describe('the checks that prove a ticket is done', () => {
     machine.windows = machine.windows.filter(window => window.id !== page?.id);
     expect(openPullRequest(hub, 'ABC-1')).toBe('Opened PR #7 of ABC-1.');
     expect(calls.browsers.length).toBe(opened + 2);
+  });
+
+  it('opens an empty browser window on a workspace and takes you there, and refuses one that does not exist', () => {
+    const { hub, calls } = fakeHub('ready', true);
+    openTab(hub, 'ABC-1');
+    hub.windows.focusWorkspace('main');
+    const opened = calls.browsers.length;
+
+    expect(openBrowser(hub, 'ABC-1')).toBe('Opened a Browser window on ABC-1.');
+    expect(calls.browsers.slice(opened)).toEqual(['about:blank']);
+    const page = machine.windows.at(-1);
+    expect(page).toMatchObject({ workspace: 'ABC-1', app: 'Browser' });
+    expect(machine.focusedWindow).toBe(page?.id);
+    expect(() => openBrowser(hub, 'NOPE-9')).toThrow('There is no workspace NOPE-9.');
   });
 
   it("comments /e2e on the ticket's open PR, and refuses without one", () => {

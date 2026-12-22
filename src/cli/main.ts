@@ -27,6 +27,7 @@ import {
   recordResumeId,
   recordReview,
   refreshChecks,
+  openBrowser,
   openPullRequest,
   runCheck,
   sessionContext,
@@ -49,6 +50,7 @@ const USAGE = [
   '       sluis checks                      read each ticket\'s PR and tracker for what proves it is done',
   '       sluis check <ticket> <e2e|alpha>  comment /e2e or /alpha on the ticket\'s PR',
   '       sluis pr <ticket>                 show the ticket\'s PR in the browser, on its workspace',
+  '       sluis browser <workspace>         an empty browser window on that workspace',
   '       sluis close <ticket> [--force]    close the tab and its windows; asks first when work is left',
   '       sluis close <ticket> --check      print what closing would warn about, as JSON',
   `       sluis approve <${GATES.join('|')}> <ticket-or-branch>`,
@@ -241,6 +243,10 @@ function run(args: string[]): number {
   }
   if (command === 'pr' && first) {
     console.log(openPullRequest(createHub(loadHubConfig()), first.toUpperCase()));
+    return 0;
+  }
+  if (command === 'browser' && first) {
+    console.log(openBrowser(createHub(loadHubConfig()), first));
     return 0;
   }
   if (command === 'window' && first !== undefined && /^\d+$/.test(first)) {

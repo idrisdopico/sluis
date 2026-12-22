@@ -33,6 +33,7 @@ type SmokeApp = {
   asks: AskWatcher;
   asksDir: string;
   bar: () => BrowserWindow | undefined;
+  showBoard: () => Promise<BrowserWindow | undefined>;
   showBarTabs: (tabs: TabView[]) => void;
   // The tickets the pages asked to open; the smoke run opens none of them for real.
   opens: () => string[];
@@ -347,12 +348,55 @@ async function barComesBack({ bar }: SmokeApp): Promise<Check> {
 }
 
 // Starts from the app as it normally runs: its panel shows at start-up, an open arrives later.
+// The board draws a column per workspace with its windows, and a click goes to that window.
+async function boardShowsWindows({ showBoard, opens }: SmokeApp): Promise<Check> {
+  const check = { name: 'board', expected: 'main:Slack ABC-1:Agent,PR #7 | ⏎ Open · ← → ↑ ↓ Move | window 42' };
+  const window = await showBoard();
+  if (window === undefined) return { ...check, shown: 'no board window' };
+  const before = opens().length;
+  const update = {
+    shown: true,
+    icons: {},
+    columns: [
+      { workspace: 'main', kind: 'home', windows: [{ id: '41', workspace: 'main', app: 'Slack', title: '', bundle: '' }] },
+      {
+        workspace: 'ABC-1',
+        kind: 'ticket',
+        tab: { ...barTab('ABC-1', 'working', 'Building'), terminalId: '42', pullRequest: 7 },
+        windows: [
+          { id: '42', workspace: 'ABC-1', app: 'iTerm2', title: 'claude', bundle: '' },
+          { id: '43', workspace: 'ABC-1', app: 'Dia', title: 'PR #7', bundle: '' },
+        ],
+      },
+    ],
+  };
+  const script = `(() => {
+      const columns = [...document.querySelectorAll('.column')];
+      if (columns.length !== 2) return '';
+      const drawn = columns.map(column => column.getAttribute('aria-label').split(':')[0] + ':' + [...column.querySelectorAll('.window .name')].map(name => name.textContent).join(',')).join(' ');
+      const hints = [...document.querySelectorAll('#hints span')].slice(0, 2).map(hint => hint.textContent).join(' · ');
+      columns[1].querySelector('.window').click();
+      return drawn + ' | ' + hints;
+    })()`;
+  // A refresh from the real windows can land in between: send the board again until it shows.
+  let drawn = '';
+  for (let attempt = 0; attempt < 10 && drawn === ''; attempt += 1) {
+    window.webContents.send('board', update);
+    await wait(100);
+    drawn = await ask(window, script);
+  }
+  await wait(300);
+  window.hide();
+  return { ...check, shown: `${drawn} | ${opens().slice(before).join(', ')}` };
+}
+
 export async function smokeApp(target: SmokeApp): Promise<void> {
   await wait(STARTUP_MS);
   const checks = [await overlayShowsSteps(target), await panelKeepsSearch(target), await moveWindowAnswers(target),
     await panelFitsLongTitles(target),
     await panelShowsChecks(target),
     await panelJumps(target),
+    await boardShowsWindows(target),
     await barShowsTabs(target),
     await barOverflows(target),
     await barShowsTheNote(target),

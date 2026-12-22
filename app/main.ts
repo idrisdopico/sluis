@@ -16,11 +16,12 @@ import { parseBattery } from './battery';
 import type { Battery } from './battery';
 import { loadBarShown, saveBarShown } from './bar-setting';
 import { barWindowOptions, dockBounds } from './bar-window';
+import { boardColumns, parseBoardWindows } from './board-model';
 import { tabsToClose } from './close-after-move';
 import type { Moved } from './close-after-move';
 import { live } from './live-window';
 import { loadMoved, saveMoved } from './moved-store';
-import type { CliResult } from './bridge';
+import type { BoardUpdate, CliResult, MenuItem } from './bridge';
 import { watchOpens } from './overlay';
 import { moveToFocusedArgs } from './panel-workspace';
 import { cliResult } from './cli-result';
@@ -31,6 +32,10 @@ import { VISIBLE_ARGS, focusedOf, parseVisible, shownOn } from './visible-worksp
 
 const SHORTCUT = 'Control+Command+Space';
 const SHORTCUT_LABEL = '⌃⌘Space';
+const BOARD_SHORTCUT = 'Control+Command+B';
+const BOARD_SHORTCUT_LABEL = '⌃⌘B';
+const OWN_APP = 'Sluis';
+const WORKSPACE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const REFRESH_MS = 3000;
 const FOCUS_MS = 500;
 const BATTERY_MS = 60000;
@@ -175,6 +180,97 @@ async function showPanel(reset = true): Promise<void> {
 function togglePanel(): void {
   if (panel?.isVisible() === true) panel.hide();
   else void showPanel();
+}
+
+
+// The board: every workspace as a column with the windows on it, in a window of its own.
+let board: BrowserWindow | undefined;
+let boardLoaded: Promise<void> = Promise.resolve();
+const appIcons = new Map<string, string>();
+
+function createBoard(): BrowserWindow {
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const window = new BrowserWindow({
+    width: Math.min(1180, display.workArea.width - 80),
+    height: Math.min(620, display.workArea.height - 80),
+    show: false,
+    frame: false,
+    type: 'panel',
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    vibrancy: 'popover',
+    visualEffectState: 'active',
+    backgroundColor: '#00000000',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+    },
+  });
+  boardLoaded = window.loadFile(path.join(__dirname, 'renderer', 'board.html'));
+  window.on('blur', () => window.hide());
+  return window;
+}
+
+// Quick Look draws an app bundle as its icon; read once per app.
+async function iconOf(bundle: string): Promise<string | undefined> {
+  const known = appIcons.get(bundle);
+  if (known !== undefined || bundle === '') return known;
+  try {
+    const image = await nativeImage.createThumbnailFromPath(bundle, { width: 128, height: 128 });
+    const url = image.isEmpty() ? (await app.getFileIcon(bundle, { size: 'normal' })).toDataURL() : image.toDataURL();
+    appIcons.set(bundle, url);
+    return url;
+  } catch {
+    return undefined;
+  }
+}
+
+async function boardUpdate(shown = false): Promise<BoardUpdate> {
+  const output = await aerospace(['list-windows', '--all', '--json', '--format', '%{window-id} %{workspace} %{app-name} %{window-title} %{app-bundle-path}']);
+  const windows = output === undefined ? [] : parseBoardWindows(output, OWN_APP);
+  const columns = boardColumns(lastTabs ?? (await readTabs()), windows);
+  const icons: Record<string, string> = {};
+  for (const bundle of new Set(windows.map(window => window.bundle))) {
+    const url = await iconOf(bundle);
+    if (url !== undefined) icons[bundle] = url;
+  }
+  return { columns, icons, ...(focused !== undefined ? { here: focused } : {}), ...(shown ? { shown } : {}) };
+}
+
+async function sendBoard(shown = false): Promise<void> {
+  const window = live(board);
+  if (window === undefined || (!shown && !window.isVisible())) return;
+  const update = await boardUpdate(shown);
+  await boardLoaded;
+  live(window)?.webContents.send('board', update);
+}
+
+async function showBoard(): Promise<void> {
+  board ??= createBoard();
+  const target = board;
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const { x, y, width, height } = display.workArea;
+  const place = (): void => {
+    const [boardWidth = 1180, boardHeight = 620] = target.getSize();
+    target.setPosition(Math.round(x + (width - boardWidth) / 2), Math.round(y + (height - boardHeight) / 2));
+  };
+  place();
+  focused = (await focusedNow()) ?? focused;
+  await sendBoard(true);
+  target.show();
+  const move = moveToFocusedArgs(target.getMediaSourceId(), focused);
+  if (move !== undefined && (await aerospace(move)) !== undefined) place();
+  target.focus();
+}
+
+function toggleBoard(): void {
+  if (board?.isVisible() === true) board.hide();
+  else void showBoard();
 }
 
 let lastTabs: TabView[] | undefined;
@@ -352,6 +448,7 @@ async function refresh(): Promise<void> {
   sendBar();
   const shown = live(panel);
   if (shown?.isVisible() === true) shown.webContents.send('tabs', tabs);
+  void sendBoard();
 }
 
 // AeroSpace's own menu bar item is hidden on this machine; this is the one thing it was used for.
@@ -373,9 +470,10 @@ function testNotification(): void {
   }).show();
 }
 
-function trayMenu(shortcutOk: boolean): Menu {
+function trayMenu(shortcutOk: boolean, boardShortcutOk: boolean): Menu {
   return Menu.buildFromTemplate([
     { label: `Open Panel  ${shortcutOk ? SHORTCUT_LABEL : '(shortcut taken by another app)'}`, click: () => void showPanel() },
+    { label: `Open Board  ${boardShortcutOk ? BOARD_SHORTCUT_LABEL : '(shortcut taken by another app)'}`, click: () => void showBoard() },
     { type: 'separator' },
     {
       label: 'Show Sluis Dock',
@@ -529,6 +627,44 @@ ipcMain.handle('go-main', async (event): Promise<CliResult> => {
   return { ok: result.ok, message: result.message };
 });
 
+ipcMain.handle('board', () => boardUpdate());
+ipcMain.on('hide-board', () => board?.hide());
+ipcMain.handle('move-window', async (_event, id: unknown, workspace: unknown): Promise<CliResult> => {
+  if (typeof id !== 'string' || !/^\d+$/.test(id) || typeof workspace !== 'string' || !WORKSPACE.test(workspace)) return { ok: false, message: 'Not a window and a workspace.' };
+  const done = await aerospace(['move-node-to-workspace', '--window-id', id, workspace]);
+  void sendBoard();
+  return done === undefined ? { ok: false, message: `AeroSpace did not move window ${id} to ${workspace}.` } : { ok: true, message: '' };
+});
+ipcMain.handle('close-window', async (_event, id: unknown): Promise<CliResult> => {
+  if (typeof id !== 'string' || !/^\d+$/.test(id)) return { ok: false, message: 'Not a window id.' };
+  const done = await aerospace(['close', '--window-id', id]);
+  void sendBoard();
+  return done === undefined ? { ok: false, message: `AeroSpace did not close window ${id}.` } : { ok: true, message: '' };
+});
+ipcMain.handle('open-browser', async (_event, workspace: unknown): Promise<CliResult> => {
+  if (typeof workspace !== 'string' || !WORKSPACE.test(workspace)) return { ok: false, message: 'Not a workspace.' };
+  if (smoke) {
+    smokeOpens.push(`browser ${workspace}`);
+    return { ok: true, message: '' };
+  }
+  const result = await runCli(['browser', workspace]);
+  void watchFocus();
+  return { ok: result.ok, message: result.message };
+});
+// A native menu under the pointer. Its close can come just before the click on an item, so
+// "nothing picked" waits a moment for that click.
+ipcMain.handle('pick', (event, items: unknown): Promise<string | undefined> => {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  const choices = Array.isArray(items)
+    ? items.filter((item): item is MenuItem => typeof item === 'object' && item !== null && typeof Reflect.get(item, 'label') === 'string' && typeof Reflect.get(item, 'value') === 'string')
+    : [];
+  if (window === null || choices.length === 0) return Promise.resolve(undefined);
+  return new Promise(resolve => {
+    const menu = Menu.buildFromTemplate(choices.map(choice => ({ label: choice.label, click: () => resolve(choice.value) })));
+    menu.popup({ window, callback: () => setTimeout(() => resolve(undefined), 200) });
+  });
+});
+
 function keepOutOfTheWay(window: BrowserWindow): void {
   window.setOpacity(0);
   window.setIgnoreMouseEvents(true);
@@ -564,7 +700,8 @@ if (!smoke && !app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => {
     tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'trayTemplate.png')), TRAY_GUID);
     const shortcutOk = globalShortcut.register(SHORTCUT, togglePanel);
-    const menu = trayMenu(shortcutOk);
+    const boardShortcutOk = globalShortcut.register(BOARD_SHORTCUT, toggleBoard);
+    const menu = trayMenu(shortcutOk, boardShortcutOk);
     tray.on('click', togglePanel);
     tray.on('right-click', () => tray?.popUpContextMenu(menu));
     overlays = watchOpens(progressDir, () => panel?.hide());
@@ -594,6 +731,10 @@ if (!smoke && !app.requestSingleInstanceLock()) {
         asks,
         asksDir,
         bar: () => bar,
+        showBoard: async () => {
+          await showBoard();
+          return live(board);
+        },
         opens: () => smokeOpens,
         exit: code => {
           quitting = true;

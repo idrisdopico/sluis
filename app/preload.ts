@@ -3,7 +3,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { TabView } from '../src/domains/status';
 
 import type { AskShown } from './ask-view';
-import type { BarUpdate, OpenProgress, SluisBridge } from './bridge';
+import type { BarUpdate, BoardUpdate, OpenProgress, SluisBridge } from './bridge';
 
 const bridge: SluisBridge = {
   tabs: () => ipcRenderer.invoke('tabs'),
@@ -17,6 +17,15 @@ const bridge: SluisBridge = {
   openPullRequest: ticket => ipcRenderer.invoke('open-pr', ticket),
   focusWindow: id => ipcRenderer.invoke('focus-window', id),
   goMain: () => ipcRenderer.invoke('go-main'),
+  board: () => ipcRenderer.invoke('board'),
+  onBoard: listener => {
+    ipcRenderer.on('board', (_event, update: BoardUpdate) => listener(update));
+  },
+  moveWindow: (id, workspace) => ipcRenderer.invoke('move-window', id, workspace),
+  closeWindow: id => ipcRenderer.invoke('close-window', id),
+  openBrowser: workspace => ipcRenderer.invoke('open-browser', workspace),
+  pick: items => ipcRenderer.invoke('pick', items),
+  hideBoard: () => ipcRenderer.send('hide-board'),
   hide: () => ipcRenderer.send('hide'),
   showPanel: () => ipcRenderer.send('show-panel'),
   pointerOverDock: over => ipcRenderer.send('pointer-over-dock', over),

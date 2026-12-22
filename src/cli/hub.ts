@@ -1089,6 +1089,17 @@ export function openPullRequest(hub: Hub, ticket: string): string {
   return `Opened PR #${pr.number} of ${ticket}.`;
 }
 
+// From the board's +: an empty browser window on that workspace, where you are taken.
+export function openBrowser(hub: Hub, workspace: string): string {
+  const known = workspace === MAIN_WORKSPACE || hub.windows.workspaces().includes(workspace) || hub.tabs.list().some(tab => tab.workspace === workspace);
+  if (!known) throw new Error(`There is no workspace ${workspace}.`);
+  switchToWorkspace(hub, workspace);
+  const [opened] = openOnWorkspace(hub, hub.config.browserApp, workspace, () => hub.browser.openWindow('about:blank'));
+  if (opened === undefined) return `Asked ${hub.config.browserApp} for a window on ${workspace}; it did not show up.`;
+  hub.windows.focusWindow(opened);
+  return `Opened a ${hub.config.browserApp} window on ${workspace}.`;
+}
+
 // The text of the last message the agent wrote, from the end of its transcript (JSON lines).
 export function lastAssistantText(transcript: string): string {
   const lines = transcript.split('\n');

@@ -60,6 +60,11 @@ export function createAerospace(ownApp?: string): WindowManager {
       aerospace(['move-node-to-workspace', '--window-id', id, workspace]);
     },
     focusedWorkspace: () => aerospace(['list-workspaces', '--focused']).trim(),
+    visibleWorkspaces: () =>
+      aerospace(['list-workspaces', '--monitor', 'all', '--visible'])
+        .split('\n')
+        .map(line => line.trim())
+        .filter(line => line !== ''),
     focusedWindow: () => aerospace(['list-windows', '--focused', '--format', '%{window-id}']).trim() || undefined,
     workspaces: () =>
       aerospace(['list-workspaces', '--all'])

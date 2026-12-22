@@ -41,7 +41,7 @@ let stateDir: string;
 
 // The desktop the hub works on. Like the real one it outlives a command: every fakeHub in a
 // test sees the same windows and focus, as two runs of the CLI would.
-type Machine = { windows: AppWindow[]; focusedWorkspace: string; focusedWindow: string | undefined; opened: Record<string, number> };
+type Machine = { windows: AppWindow[]; focusedWorkspace: string; focusedWindow: string | undefined; opened: Record<string, number>; otherMonitor?: string };
 let machine: Machine;
 
 beforeEach(() => {
@@ -137,6 +137,7 @@ function fakeHub(
       workspaces: () => [...new Set(machine.windows.map(window => window.workspace))],
       windows: () => machine.windows,
       focusedWorkspace: () => machine.focusedWorkspace,
+      visibleWorkspaces: () => [machine.focusedWorkspace, ...(machine.otherMonitor !== undefined ? [machine.otherMonitor] : [])],
       focusedWindow: () => machine.focusedWindow,
       moveWindow: (id, workspace) => {
         calls.moved.push(`${id}>${workspace}`);
@@ -477,6 +478,15 @@ describe('followFocus', () => {
     tabOn(hub, 'ABC-2');
 
     expect(followFocus(hub, 'ABC-1', 'main', NOW)).toBe('Moved the iTerm2 window to ABC-1.');
+  });
+
+  it('leaves a window you dragged to your other monitor there', () => {
+    const { hub, calls } = fakeHub('building', true, false, { windows: [win('s-1', 'ABC-2', 'Slack')], focusedWorkspace: 'ABC-2', focusedWindow: 's-1' });
+    machine.otherMonitor = 'ABC-1';
+
+    expect(followFocus(hub, 'ABC-1', 'ABC-2', NOW)).toBe('ABC-1 is still on screen: you went to another monitor.');
+    expect(calls.moved).toEqual([]);
+    expect(machine.focusedWorkspace).toBe('ABC-2');
   });
 
   it('sends a window that followed you back where it came from when the tab closes, instead of closing it', () => {

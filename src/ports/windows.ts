@@ -5,6 +5,8 @@ export type WindowManager = {
   focusWindow: (id: string) => void;
   workspaces: () => string[];
   focusedWorkspace: () => string;
+  // One per monitor: AeroSpace shows a workspace on each screen.
+  visibleWorkspaces: () => string[];
   focusedWindow: () => string | undefined;
   windows: () => AppWindow[];
   moveWindow: (id: string, workspace: string) => void;

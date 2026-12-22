@@ -203,14 +203,15 @@ Must hold: `go n` goes to the tab at place n of the list, `go 0` to main, and op
 
 ### H8b. An app click that switches workspace
 
-Must hold: a switch Sluis did not make (macOS raised the clicked app's last window, on another workspace) never leaves you there. The window comes to you, for every app; another tab's agent terminal stays with its tab and you go back, to that app's window on your workspace when there is one. A window that came to you is remembered with where it came from, and closing the tab sends it back there (main when that tab is gone too) instead of closing it.
+Must hold: a switch Sluis did not make (macOS raised the clicked app's last window, on another workspace) never leaves you there. The window comes to you, for every app; another tab's agent terminal stays with its tab and you go back, to that app's window on your workspace when there is one. A window that came to you is remembered with where it came from, and closing the tab sends it back there (main when that tab is gone too) instead of closing it. With more than one monitor, a switch that leaves your workspace on screen (you went to the other monitor, or dragged a window there) is yours and left alone.
 
-- Covered: `test/hub/hub.test.ts`, "followFocus" (seven tests). Each rule was broken once on purpose.
+- Covered: `test/hub/hub.test.ts`, "followFocus" (eight tests). Each rule was broken once on purpose.
 - Not covered: AeroSpace calling `workspace-changed` (the fake has no callback).
 - Manual:
     1. On a ticket's terminal, click Slack (open on main) in the Dock. Expected: Slack comes to the ticket's workspace; you stay there.
     2. With two tabs, on the first, click the terminal app's Dock icon right after using the second tab's terminal. Expected: you stay on the first tab, on its terminal.
     3. Close the first tab. Expected: Slack goes back to main and stays open.
+    4. With an external screen, drag a window from the built-in screen to it. Expected: it stays on the external screen.
 
 ### H9. The tab list and its status
 

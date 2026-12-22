@@ -109,6 +109,9 @@ export function followFocus(hub: Hub, from: string | undefined, to: string | und
   if (from === undefined || to === undefined || from === '' || from === to) return 'Nothing to follow.';
   const marked = Number(readIfPresent(ownFocusFile(hub.config.stateDir)) ?? 0);
   if (now - marked < OWN_FOCUS_MS) return 'Sluis made this switch.';
+  // A raised window takes its workspace's place on your screen. When yours is still showing, you
+  // went to another monitor yourself, or dragged a window there.
+  if (hub.windows.visibleWorkspaces().includes(from)) return `${from} is still on screen: you went to another monitor.`;
   const windows = hub.windows.windows();
   const focused = windows.find(window => window.id === hub.windows.focusedWindow());
   if (focused === undefined || focused.workspace !== to) return 'No window took the focus there.';

@@ -435,10 +435,14 @@ async function panelTakesTheKeys({ panel, showPanel }: SmokeApp): Promise<Check>
   await new Promise(resolve => execFile('osascript', ['-e', 'tell application "Finder" to activate'], resolve));
   await wait(500);
   await showPanel();
-  await wait(300);
   const window = panel();
   if (window === undefined) return { ...check, shown: 'no panel window' };
-  const active = await ask(window, `document.hasFocus() ? document.activeElement.id : 'page not focused'`);
+  // macOS hands the keys over a moment after the call: wait for it, up to two seconds.
+  let active = '';
+  for (let attempt = 0; attempt < 20 && !(window.isFocused() && active === 'query'); attempt += 1) {
+    await wait(100);
+    active = await ask(window, `document.hasFocus() ? document.activeElement.id : 'page not focused'`);
+  }
   return { ...check, shown: `${window.isFocused() ? 'focused' : 'not focused'} | ${active}` };
 }
 

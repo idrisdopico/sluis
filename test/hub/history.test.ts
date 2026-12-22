@@ -18,13 +18,27 @@ describe('the history of workspaces', () => {
 
   it('counts arriving where back went as no new visit', () => {
     const { history } = step(visits('main', 'ABC-1'), -1, all);
-    expect(visit(history, 'main')).toBe(history);
-    expect(step(visit(history, 'main'), 1, all).to).toBe('ABC-1');
+    const arrived = visit(history, 'main');
+    expect(arrived).toEqual({ entries: ['main', 'ABC-1'], index: 0 });
+    expect(step(arrived, 1, all).to).toBe('ABC-1');
+  });
+
+  it('keeps forward when a look from before the switch still reports where you were', () => {
+    const { history } = step(visits('main', 'ABC-1'), -1, all, 1000);
+    const stale = visit(history, 'ABC-1', 1200);
+    const arrived = visit(stale, 'main', 1400);
+    expect(step(arrived, 1, all, 2000).to).toBe('ABC-1');
+  });
+
+  it('counts visits again once the switch is over or never came', () => {
+    const { history } = step(visits('main', 'ABC-1', 'ABC-2'), -1, all, 1000);
+    expect(visit(visit(history, 'ABC-1', 1100), 'ABC-3', 1200).entries).toEqual(['main', 'ABC-1', 'ABC-3']);
+    expect(visit(history, 'ABC-3', 5000).entries).toEqual(['main', 'ABC-1', 'ABC-3']);
   });
 
   it('drops what was ahead when you go somewhere new after going back', () => {
     const { history } = step(visits('main', 'ABC-1', 'ABC-2'), -1, all);
-    const branched = visit(history, 'ABC-3');
+    const branched = visit(visit(history, 'ABC-1'), 'ABC-3');
     expect(branched.entries).toEqual(['main', 'ABC-1', 'ABC-3']);
     expect(step(branched, 1, all).to).toBeUndefined();
   });

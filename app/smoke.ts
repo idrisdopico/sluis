@@ -138,7 +138,7 @@ async function panelFitsLongTitles({ panel }: SmokeApp): Promise<Check> {
 
 // A ticket's checks show in its row; a click on /e2e asks for it and does not open the tab.
 async function panelShowsChecks({ panel, opens }: SmokeApp): Promise<Check> {
-  const check = { name: 'panel, the checks of a ticket', expected: '✓ CI ○ Review ○ /e2e | 1 button | Asked for /e2e. | opened nothing' };
+  const check = { name: 'panel, the checks of a ticket', expected: 'CI:pass Review:todo /e2e:todo | 1 button | Asked for /e2e. | opened nothing' };
   const window = panel();
   if (window === undefined) return { ...check, shown: 'no panel window' };
   const checked: TabView = {
@@ -158,7 +158,7 @@ async function panelShowsChecks({ panel, opens }: SmokeApp): Promise<Check> {
     `(() => {
       const row = [...document.querySelectorAll('.row')].find(r => r.textContent.includes('ABC-4'));
       if (!row) return 'no row for ABC-4';
-      const chips = [...row.querySelectorAll('.check')].map(c => c.textContent).join(' ');
+      const chips = [...row.querySelectorAll('.check')].map(c => c.getAttribute('aria-label').split(',')[0] + ':' + c.dataset.state).join(' ');
       const buttons = row.querySelectorAll('button.check');
       buttons[0]?.click();
       return chips + ' | ' + buttons.length + ' button' + (buttons.length === 1 ? '' : 's');
@@ -171,7 +171,7 @@ async function panelShowsChecks({ panel, opens }: SmokeApp): Promise<Check> {
 
 // A ticket row takes you to its PR and its agent, and neither click opens the tab itself.
 async function panelJumps({ panel, opens }: SmokeApp): Promise<Check> {
-  const check = { name: 'panel, to the PR and the agent', expected: 'PR #7 Agent | pr ABC-5, window 42' };
+  const check = { name: 'panel, to the PR and the agent', expected: '#7 Agent | pr ABC-5, window 42' };
   const window = panel();
   if (window === undefined) return { ...check, shown: 'no panel window' };
   const before = opens().length;

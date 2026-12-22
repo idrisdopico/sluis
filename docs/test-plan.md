@@ -447,7 +447,7 @@ AeroSpace lists the bar as a window on the workspace you are on. The hub reads t
 | Id | Do | Expected | Status |
 | -- | -- | -------- | ------ |
 | B12 | On `ABC-1`, close the tab from the panel (⌘⌫) | The tab's windows close; the bar stays | pass 2026-12-10, was a bug: the bar closed with the tab |
-| B13 | On `ABC-1`, open the panel | The tab's app chips show no "Sluis" | pass 2026-12-10, was a bug |
+| B13 | On `ABC-1`, open the panel and press → | The tab's windows list no "Sluis" | pass 2026-12-10 on the app chips, was a bug; the chips are gone since 2026-12-22, run again on the list |
 | B14 | Close every window of `ABC-1` by hand while on it, then open it again | A fresh tab opens: the old one was dropped | tests only (`test/hub/aerospace.test.ts`) |
 | B15 | Close a tab and read the message | The window count leaves the bar out | pass 2026-12-10, was a bug: it counted the bar |
 | B16 | Open a new tab from the panel | The terminal and the page land on the new workspace; the bar follows | pass 2026-12-10 |
@@ -542,6 +542,7 @@ Must hold:
 - **Status:** a ticket the flow calls done waits for you while a check is left, fails on a failed one, and works while one runs. Only with every check passed is it done.
 - **Reading:** `sluis checks` asks GitHub and the tracker once a minute, from the app; a source that does not answer keeps what it said last. The tabs refresh reads the saved result and asks nothing.
 - **Asking:** a `/e2e` or `/alpha` chip on an open PR is a button; a click comments the command on the PR and does not open the tab.
+- **Drawing:** one line under the status: an icon per check (its shape says which, its colour how it stands, its label and tooltip say both in words), then the PR and agent buttons on the right. The windows of a tab are listed with →, not as chips.
 
 Covered by tests:
 

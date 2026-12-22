@@ -337,6 +337,7 @@ body {
 #hints {
   display: flex;
   gap: 16px;
+  white-space: nowrap;
   padding: 8px 20px;
   border-top: 1px solid var(--separator);
   color: var(--secondary);
@@ -347,20 +348,6 @@ body {
   padding: 24px 12px;
   color: var(--secondary);
   text-align: center;
-}
-
-.apps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 4px;
-}
-
-.app {
-  padding: 1px 6px;
-  border-radius: 5px;
-  background: var(--track);
-  font-size: 11px;
 }
 
 .row.window {
@@ -415,22 +402,38 @@ body {
   box-shadow: inset 3px 0 0 var(--task);
 }
 
+.tags {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.icon {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .checks {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 4px;
+  gap: 2px;
 }
 
 .check {
-  padding: 1px 6px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 20px;
+  padding: 0;
   border: 0;
   border-radius: 5px;
-  background: var(--track);
+  background: none;
   color: var(--secondary);
-  font: inherit;
-  font-size: 11px;
-  white-space: nowrap;
 }
 
 .check[data-state='pass'] {
@@ -443,10 +446,18 @@ body {
 
 .check[data-state='running'] {
   color: var(--working);
+  animation: pulse 1.6s ease-in-out infinite;
 }
 
 .check[data-state='failed'] {
   color: var(--failed);
+  background: color-mix(in srgb, var(--failed) 18%, transparent);
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.4;
+  }
 }
 
 button.check {
@@ -460,18 +471,25 @@ button.check:disabled {
 }
 
 .row.selected .check {
-  background: #ffffff33;
   color: var(--on-accent);
+}
+
+.row.selected .check[data-state='pass'] {
+  opacity: 0.55;
 }
 
 .jumps {
   display: flex;
   gap: 4px;
-  margin-top: 4px;
+  margin-left: auto;
 }
 
 .jump {
-  padding: 1px 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
   border: 0;
   border-radius: 5px;
   background: var(--track);

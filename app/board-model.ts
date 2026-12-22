@@ -23,6 +23,8 @@ export type BoardState = {
   columns: readonly BoardColumn[];
   column: number;
   row: number;
+  // The row ← and → aim for: a shorter column in between does not lose it.
+  want?: number;
   // A window waiting for a second ⏎ before it is closed.
   confirm?: string;
 };
@@ -77,7 +79,7 @@ export function selectedWindow(state: BoardState): BoardWindow | undefined {
 }
 
 export function withoutConfirm(state: BoardState): BoardState {
-  return { columns: state.columns, column: state.column, row: state.row };
+  return { columns: state.columns, column: state.column, row: state.row, ...(state.want !== undefined ? { want: state.want } : {}) };
 }
 
 function rowCount(column: BoardColumn | undefined): number {
@@ -88,12 +90,15 @@ function rowCount(column: BoardColumn | undefined): number {
 export function select(state: BoardState, column: number, row: number): BoardState {
   const columnAt = Math.max(0, Math.min(column, state.columns.length - 1));
   const count = rowCount(state.columns[columnAt]);
-  return { ...withoutConfirm(state), column: columnAt, row: Math.max(-1, Math.min(row, count - 1)) };
+  // A row picked here (↑ ↓, the pointer, a refresh) is the one to aim for from now on.
+  return { columns: state.columns, column: columnAt, row: Math.max(-1, Math.min(row, count - 1)) };
 }
 
 export function moveSelection(state: BoardState, key: 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown'): BoardState {
-  if (key === 'ArrowLeft') return select(state, state.column - 1, state.row);
-  if (key === 'ArrowRight') return select(state, state.column + 1, state.row);
+  if (key === 'ArrowLeft' || key === 'ArrowRight') {
+    const want = state.want ?? state.row;
+    return { ...select(state, state.column + (key === 'ArrowLeft' ? -1 : 1), want), want };
+  }
   return select(state, state.column, state.row + (key === 'ArrowDown' ? 1 : -1));
 }
 
@@ -116,7 +121,8 @@ export function withColumns(state: BoardState, columns: readonly BoardColumn[]):
     id !== undefined && windowColumn !== -1
       ? { ...state, columns, column: windowColumn, row: columns[windowColumn]?.windows.findIndex(window => window.id === id) ?? 0 }
       : select({ ...state, columns }, tileColumn !== -1 ? tileColumn : state.column, id === undefined && selectedColumn(state)?.create === undefined ? -1 : state.row);
-  return state.confirm !== undefined && hasWindow(columns, state.confirm) ? { ...next, confirm: state.confirm } : withoutConfirm(next);
+  const kept = state.want !== undefined ? { ...next, want: state.want } : next;
+  return state.confirm !== undefined && hasWindow(columns, state.confirm) ? { ...kept, confirm: state.confirm } : withoutConfirm(kept);
 }
 
 export type Span = { left: number; right: number };

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { boardColumns, boardStart, columnsOutOfView, emptyBoard, moveSelection, parseBoardWindows, select, selectedWindow, windowName, withColumns } from '../../app/board-model';
-import type { BoardState, BoardWindow } from '../../app/board-model';
+import type { BoardColumn, BoardState, BoardWindow } from '../../app/board-model';
 import type { TabView } from '../../src/domains/status';
 
 function tab(ticket: string, extra: Partial<TabView> = {}): TabView {
@@ -64,6 +64,24 @@ describe('the board', () => {
     expect(selectedWindow(state)?.id).toBe('6');
     expect(selectedWindow(moveSelection(state, 'ArrowRight'))?.id).toBe('6');
     expect(moveSelection(moveSelection(state, 'ArrowUp'), 'ArrowUp').row).toBe(-1);
+  });
+
+  it('comes back to the row it left when ← → pass a shorter column', () => {
+    const column = (workspace: string, count: number): BoardColumn => ({
+      workspace,
+      kind: 'spare',
+      windows: Array.from({ length: count }, (_, index) => win(`${workspace}-${index}`, workspace)),
+    });
+    let state = select({ ...emptyBoard, columns: [column('1', 5), column('2', 1)] }, 0, 4);
+    state = moveSelection(state, 'ArrowRight');
+    expect(selectedWindow(state)?.id).toBe('2-0');
+    state = moveSelection(state, 'ArrowLeft');
+    expect(selectedWindow(state)?.id).toBe('1-4');
+    const empty = { ...emptyBoard, columns: [column('1', 5), column('2', 0)] };
+    const passing = withColumns(moveSelection(select(empty, 0, 4), 'ArrowRight'), empty.columns);
+    expect(selectedWindow(moveSelection(passing, 'ArrowLeft'))?.id).toBe('1-4');
+    state = moveSelection(moveSelection(moveSelection(state, 'ArrowRight'), 'ArrowUp'), 'ArrowLeft');
+    expect(state.row).toBe(-1);
   });
 
   it('starts on the tile of the workspace you are on, or on home', () => {

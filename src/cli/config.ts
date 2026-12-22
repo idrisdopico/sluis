@@ -55,7 +55,7 @@ export function loadHubConfig(): HubConfig {
         expand(text(flow.artifactRoot)) ?? path.join(os.homedir(), '.sluis', 'artifacts'),
       handoffState: text(flow.handoffState) ?? 'In Review',
     },
-    agentCommand: text(config.agentCommand) ?? 'claude --model opus',
+    agentCommand: text(config.agentCommand) ?? 'claude --model claude-opus-5-6',
     browserApp: text(config.browserApp) ?? 'Google Chrome',
     ...(browserProfile !== undefined ? { browserProfile } : {}),
     ...(ticketPrefix !== undefined ? { ticketPrefix } : {}),

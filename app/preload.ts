@@ -25,7 +25,6 @@ const bridge: SluisBridge = {
   closeWindow: id => ipcRenderer.invoke('close-window', id),
   openBrowser: workspace => ipcRenderer.invoke('open-browser', workspace),
   pick: items => ipcRenderer.invoke('pick', items),
-  hideBoard: () => ipcRenderer.send('hide-board'),
   hide: () => ipcRenderer.send('hide'),
   showPanel: () => ipcRenderer.send('show-panel'),
   pointerOverDock: over => ipcRenderer.send('pointer-over-dock', over),

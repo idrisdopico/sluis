@@ -10,8 +10,7 @@ export type CliResult = { ok: boolean; message: string };
 export type BarUpdate = { tabs: TabView[]; here: string | undefined; battery?: Battery };
 
 // Icons are data URLs, one per app path.
-// `shown`: the board just opened, so it starts on the column you are on.
-export type BoardUpdate = { columns: BoardColumn[]; icons: Record<string, string>; here?: string; shown?: boolean };
+export type BoardUpdate = { columns: BoardColumn[]; icons: Record<string, string> };
 
 export type MenuItem = { label: string; value: string };
 
@@ -39,7 +38,6 @@ export type SluisBridge = {
   closeWindow: (id: string) => Promise<CliResult>;
   openBrowser: (workspace: string) => Promise<CliResult>;
   pick: (items: MenuItem[]) => Promise<string | undefined>;
-  hideBoard: () => void;
   hide: () => void;
   showPanel: () => void;
   pointerOverDock: (over: boolean) => void;

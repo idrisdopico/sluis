@@ -32,11 +32,11 @@ import { VISIBLE_ARGS, focusedOf, parseVisible, shownOn } from './visible-worksp
 
 const SHORTCUT = 'Control+Command+Space';
 const SHORTCUT_LABEL = '⌃⌘Space';
-const BOARD_SHORTCUT = 'Control+Command+B';
-const BOARD_SHORTCUT_LABEL = '⌃⌘B';
 const OWN_APP = 'Sluis';
 const WORKSPACE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const REFRESH_MS = 3000;
+const PANEL_WIDTH = 1180;
+const PANEL_HEIGHT = 640;
 const FOCUS_MS = 500;
 const BATTERY_MS = 60000;
 // GitHub and the tracker are asked about every ticket's PR once a minute, not on every refresh.
@@ -125,9 +125,10 @@ let overlays: ReturnType<typeof watchOpens> | undefined;
 let tray: Tray | undefined;
 
 function createPanel(): BrowserWindow {
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   const window = new BrowserWindow({
-    width: 680,
-    height: 460,
+    width: Math.min(PANEL_WIDTH, display.workArea.width - 80),
+    height: Math.min(PANEL_HEIGHT, display.workArea.height - 80),
     show: false,
     frame: false,
     type: 'panel',
@@ -163,11 +164,14 @@ async function showPanel(reset = true): Promise<void> {
   const target = panel;
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   const { x, y, width, height } = display.workArea;
-  const [panelWidth = 680] = target.getSize();
-  const place = (): void => target.setPosition(Math.round(x + (width - panelWidth) / 2), Math.round(y + height * 0.18));
+  const [panelWidth = PANEL_WIDTH, panelHeight = PANEL_HEIGHT] = target.getSize();
+  const place = (): void => target.setPosition(Math.round(x + (width - panelWidth) / 2), Math.round(y + (height - panelHeight) / 2));
   place();
   const workspace = await focusedNow();
+  const board = await boardUpdate();
   await panelLoaded;
+  // The board first, so the panel starts on the column you are on.
+  target.webContents.send('board', board);
   if (reset) target.webContents.send('shown', ticketPrefix(), workspace);
   target.show();
   const move = moveToFocusedArgs(target.getMediaSourceId(), workspace);
@@ -183,38 +187,8 @@ function togglePanel(): void {
 }
 
 
-// The board: every workspace as a column with the windows on it, in a window of its own.
-let board: BrowserWindow | undefined;
-let boardLoaded: Promise<void> = Promise.resolve();
+// The board in the panel: every workspace as a column with the windows on it.
 const appIcons = new Map<string, string>();
-
-function createBoard(): BrowserWindow {
-  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-  const window = new BrowserWindow({
-    width: Math.min(1180, display.workArea.width - 80),
-    height: Math.min(620, display.workArea.height - 80),
-    show: false,
-    frame: false,
-    type: 'panel',
-    resizable: false,
-    minimizable: false,
-    maximizable: false,
-    fullscreenable: false,
-    skipTaskbar: true,
-    alwaysOnTop: true,
-    vibrancy: 'popover',
-    visualEffectState: 'active',
-    backgroundColor: '#00000000',
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'),
-      contextIsolation: true,
-      sandbox: true,
-    },
-  });
-  boardLoaded = window.loadFile(path.join(__dirname, 'renderer', 'board.html'));
-  window.on('blur', () => window.hide());
-  return window;
-}
 
 // Quick Look draws an app bundle as its icon; read once per app.
 async function iconOf(bundle: string): Promise<string | undefined> {
@@ -230,7 +204,7 @@ async function iconOf(bundle: string): Promise<string | undefined> {
   }
 }
 
-async function boardUpdate(shown = false): Promise<BoardUpdate> {
+async function boardUpdate(): Promise<BoardUpdate> {
   const output = await aerospace(['list-windows', '--all', '--json', '--format', '%{window-id} %{workspace} %{app-name} %{window-title} %{app-bundle-path}']);
   const windows = output === undefined ? [] : parseBoardWindows(output, OWN_APP);
   const columns = boardColumns(lastTabs ?? (await readTabs()), windows);
@@ -239,38 +213,15 @@ async function boardUpdate(shown = false): Promise<BoardUpdate> {
     const url = await iconOf(bundle);
     if (url !== undefined) icons[bundle] = url;
   }
-  return { columns, icons, ...(focused !== undefined ? { here: focused } : {}), ...(shown ? { shown } : {}) };
+  return { columns, icons };
 }
 
-async function sendBoard(shown = false): Promise<void> {
-  const window = live(board);
-  if (window === undefined || (!shown && !window.isVisible())) return;
-  const update = await boardUpdate(shown);
-  await boardLoaded;
+// While the panel shows: its board follows the windows as they open, close and move.
+async function sendBoard(): Promise<void> {
+  const window = live(panel);
+  if (window?.isVisible() !== true) return;
+  const update = await boardUpdate();
   live(window)?.webContents.send('board', update);
-}
-
-async function showBoard(): Promise<void> {
-  board ??= createBoard();
-  const target = board;
-  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-  const { x, y, width, height } = display.workArea;
-  const place = (): void => {
-    const [boardWidth = 1180, boardHeight = 620] = target.getSize();
-    target.setPosition(Math.round(x + (width - boardWidth) / 2), Math.round(y + (height - boardHeight) / 2));
-  };
-  place();
-  focused = (await focusedNow()) ?? focused;
-  await sendBoard(true);
-  target.show();
-  const move = moveToFocusedArgs(target.getMediaSourceId(), focused);
-  if (move !== undefined && (await aerospace(move)) !== undefined) place();
-  target.focus();
-}
-
-function toggleBoard(): void {
-  if (board?.isVisible() === true) board.hide();
-  else void showBoard();
 }
 
 let lastTabs: TabView[] | undefined;
@@ -470,10 +421,9 @@ function testNotification(): void {
   }).show();
 }
 
-function trayMenu(shortcutOk: boolean, boardShortcutOk: boolean): Menu {
+function trayMenu(shortcutOk: boolean): Menu {
   return Menu.buildFromTemplate([
     { label: `Open Panel  ${shortcutOk ? SHORTCUT_LABEL : '(shortcut taken by another app)'}`, click: () => void showPanel() },
-    { label: `Open Board  ${boardShortcutOk ? BOARD_SHORTCUT_LABEL : '(shortcut taken by another app)'}`, click: () => void showBoard() },
     { type: 'separator' },
     {
       label: 'Show Sluis Dock',
@@ -628,7 +578,6 @@ ipcMain.handle('go-main', async (event): Promise<CliResult> => {
 });
 
 ipcMain.handle('board', () => boardUpdate());
-ipcMain.on('hide-board', () => board?.hide());
 ipcMain.handle('move-window', async (_event, id: unknown, workspace: unknown): Promise<CliResult> => {
   if (typeof id !== 'string' || !/^\d+$/.test(id) || typeof workspace !== 'string' || !WORKSPACE.test(workspace)) return { ok: false, message: 'Not a window and a workspace.' };
   const done = await aerospace(['move-node-to-workspace', '--window-id', id, workspace]);
@@ -700,8 +649,7 @@ if (!smoke && !app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => {
     tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'trayTemplate.png')), TRAY_GUID);
     const shortcutOk = globalShortcut.register(SHORTCUT, togglePanel);
-    const boardShortcutOk = globalShortcut.register(BOARD_SHORTCUT, toggleBoard);
-    const menu = trayMenu(shortcutOk, boardShortcutOk);
+    const menu = trayMenu(shortcutOk);
     tray.on('click', togglePanel);
     tray.on('right-click', () => tray?.popUpContextMenu(menu));
     overlays = watchOpens(progressDir, () => panel?.hide());
@@ -731,10 +679,6 @@ if (!smoke && !app.requestSingleInstanceLock()) {
         asks,
         asksDir,
         bar: () => bar,
-        showBoard: async () => {
-          await showBoard();
-          return live(board);
-        },
         opens: () => smokeOpens,
         exit: code => {
           quitting = true;

@@ -566,19 +566,20 @@ Covered by tests:
 
 Still by hand: a real `/e2e` click, and the review recorded at the end of a real `/review-pr` turn. A bare attachment link counts as a video; a screenshot uploaded with `gh --attach` looks the same and would count too.
 
-### A16. The board: which apps run in which tab
+### A16. The panel is a board: which apps run in which tab
 
 Must hold:
-- **Columns:** ⌃⌘B (or "Open Board" in the tray menu) opens the board on the screen you are on. It has one column per workspace: main first, then workspaces with windows and no tab in number order, then the tabs in their own order. Each column shows its windows with the app's own icon. An agent terminal is named `Agent` (`Agent 2` and so on); any other window is named after its title, or after its app when it has none. Sluis's own windows are left out. It starts on the column you are on.
-- **Going:** a click on a window, or ⏎ on the selected one, goes to that window. A click on a column's tile goes to that tab. ⌘P opens the tab's PR, ⌘T its agent, and ⌘N starts another agent. Esc, or a click elsewhere, hides the board.
+- **Board or list:** ⌃⌘Space opens the panel. While nothing past the ticket prefix is typed it shows the board. Typing shows the list as before: matching tabs, a new tab for a ticket key, New ticket for an idea, New session. Esc clears the text and brings the board back; a second Esc hides the panel.
+- **Columns:** one per workspace: main first, then workspaces with windows and no tab in number order, then the tabs in their own order. Each column shows its windows with the app's own icon. An agent terminal is named `Agent` (`Agent 2` and so on); any other window after its title, or its app when it has none. Sluis's own windows are left out. The panel starts on the tile of the tab you are on.
+- **Going:** a click or ⏎ on a window goes to that window; on a tile, to that tab (main for home). ⌘P opens the tab's PR, ⌘T its agent, ⌘N another agent. The card beside the board shows the selected tab's status, its checks (with `/e2e` and `/alpha` as buttons), its stage, and its PR and Agent buttons.
 - **Moving:** dragging a window onto another column, or "Move to…", moves it to that workspace and keeps it selected.
 - **Adding:** the + under a column offers "Another agent" (ticket tabs only) and "Browser window". The second opens an empty browser window on that workspace (`sluis browser <workspace>`) and takes you there.
-- **Closing:** ⌘⌫ or Close asks first. The footer turns into "⏎ Close <app> · esc Keep it open", and only a second ⏎ closes the window.
+- **Closing:** ⌘⌫ on a tile closes the tab with the same check and warnings as the list. On a window it asks first ("⏎ Close <app> · esc Keep it open"), and only a second ⏎ closes the window.
 
 Covered by tests:
 
-- **`pnpm check`:** reading the windows with their app paths, the column order, the window names, the arrow keys staying inside the board, each shortcut only on a column that has what it needs, asking before a close, and a refresh keeping a moved window selected (`test/hub/board-model.test.ts`). Also `openBrowser` opening a window on the workspace and refusing one that does not exist (`test/hub/hub.test.ts`).
-- **The smoke run:** the real board page draws the columns it is sent, with `Agent` and the window title as names and the footer's shortcuts; a click on a window asks for that window.
+- **`pnpm check`:** reading the windows with their app paths, the column order, the window names, the arrows moving from tile to windows and staying inside the board, a refresh keeping a moved window or a tile selected (`test/hub/board-model.test.ts`). In `test/hub/panel-model.test.ts`: the board until something is typed, starting on your tile, ⏎ and clicks on tiles, windows and main, closing a tab and a window, ⌘P, ⌘T and ⌘N, and every other key reaching the field. Also `openBrowser` (`test/hub/hub.test.ts`).
+- **The smoke run:** the panel draws the columns it is sent, with `Agent` and the window title as names and the board's shortcuts, and a click on a window asks for that window. The list checks type first.
 
 Still by hand: dragging between columns, the native menus of + and "Move to…", and the icons Quick Look draws for each app.
 

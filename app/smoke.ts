@@ -33,7 +33,6 @@ type SmokeApp = {
   asks: AskWatcher;
   asksDir: string;
   bar: () => BrowserWindow | undefined;
-  showBoard: () => Promise<BrowserWindow | undefined>;
   showBarTabs: (tabs: TabView[]) => void;
   // The tickets the pages asked to open; the smoke run opens none of them for real.
   opens: () => string[];
@@ -119,7 +118,8 @@ async function panelFitsLongTitles({ panel }: SmokeApp): Promise<Check> {
   const window = panel();
   if (window === undefined) return { ...check, shown: 'no panel window' };
   const long = { ...barTab('ABC-3', 'working', 'Building'), title: `Guard preview game data out of production via ENTERTAINMENT_ENV ${'and more '.repeat(12)}` };
-  await ask(window, `(() => { const q = document.getElementById('query'); q.value = ''; q.dispatchEvent(new Event('input')); return ''; })()`);
+  // Typed text shows the list; with nothing typed the panel is the board.
+  await ask(window, `(() => { const q = document.getElementById('query'); q.value = 'ABC'; q.dispatchEvent(new Event('input')); return ''; })()`);
   window.webContents.send('tabs', [long]);
   await wait(500);
   const shown = await ask(
@@ -151,7 +151,8 @@ async function panelShowsChecks({ panel, opens }: SmokeApp): Promise<Check> {
     ],
   };
   const before = opens().length;
-  await ask(window, `(() => { const q = document.getElementById('query'); q.value = ''; q.dispatchEvent(new Event('input')); return ''; })()`);
+  // Typed text shows the list; with nothing typed the panel is the board.
+  await ask(window, `(() => { const q = document.getElementById('query'); q.value = 'ABC'; q.dispatchEvent(new Event('input')); return ''; })()`);
   window.webContents.send('tabs', [checked]);
   await wait(500);
   const drawn = await ask(
@@ -176,6 +177,7 @@ async function panelJumps({ panel, opens }: SmokeApp): Promise<Check> {
   const window = panel();
   if (window === undefined) return { ...check, shown: 'no panel window' };
   const before = opens().length;
+  await ask(window, `(() => { const q = document.getElementById('query'); q.value = 'ABC'; q.dispatchEvent(new Event('input')); return ''; })()`);
   const script = `(() => {
       const row = [...document.querySelectorAll('.row')].find(r => r.textContent.includes('ABC-5'));
       if (!row) return '';
@@ -349,13 +351,13 @@ async function barComesBack({ bar }: SmokeApp): Promise<Check> {
 
 // Starts from the app as it normally runs: its panel shows at start-up, an open arrives later.
 // The board draws a column per workspace with its windows, and a click goes to that window.
-async function boardShowsWindows({ showBoard, opens }: SmokeApp): Promise<Check> {
-  const check = { name: 'board', expected: 'main:Slack ABC-1:Agent,PR #7 | ⏎ Open · ← → ↑ ↓ Move | window 42' };
-  const window = await showBoard();
-  if (window === undefined) return { ...check, shown: 'no board window' };
+async function boardShowsWindows({ panel, opens }: SmokeApp): Promise<Check> {
+  const check = { name: 'panel, the board', expected: 'main:Slack ABC-1:Agent,PR #7 | ⏎ Open · ← → ↑ ↓ Move | window 42' };
+  const window = panel();
+  if (window === undefined) return { ...check, shown: 'no panel window' };
   const before = opens().length;
+  await ask(window, `(() => { const q = document.getElementById('query'); q.value = ''; q.dispatchEvent(new Event('input')); return ''; })()`);
   const update = {
-    shown: true,
     icons: {},
     columns: [
       { workspace: 'main', kind: 'home', windows: [{ id: '41', workspace: 'main', app: 'Slack', title: '', bundle: '' }] },
@@ -371,7 +373,7 @@ async function boardShowsWindows({ showBoard, opens }: SmokeApp): Promise<Check>
     ],
   };
   const script = `(() => {
-      const columns = [...document.querySelectorAll('.column')];
+      const columns = [...document.querySelectorAll('#board .column')];
       if (columns.length !== 2) return '';
       const drawn = columns.map(column => column.getAttribute('aria-label').split(':')[0] + ':' + [...column.querySelectorAll('.window .name')].map(name => name.textContent).join(',')).join(' ');
       const hints = [...document.querySelectorAll('#hints span')].slice(0, 2).map(hint => hint.textContent).join(' · ');
@@ -386,7 +388,6 @@ async function boardShowsWindows({ showBoard, opens }: SmokeApp): Promise<Check>
     drawn = await ask(window, script);
   }
   await wait(300);
-  window.hide();
   return { ...check, shown: `${drawn} | ${opens().slice(before).join(', ')}` };
 }
 

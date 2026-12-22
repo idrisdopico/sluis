@@ -1,6 +1,8 @@
 import type { TabView, TabWindow } from '../src/domains/status';
 import { MAIN_WORKSPACE } from '../src/domains/workspace/open-plan';
 
+import { emptyBoard, boardStart, moveSelection, select, selectedColumn, selectedWindow, withColumns, withoutConfirm } from './board-model';
+import type { BoardColumn, BoardState } from './board-model';
 import { startRow } from './current-tab';
 
 export type Row =
@@ -25,6 +27,8 @@ export type PanelState = {
   expanded?: string;
   opening: boolean;
   startOnCurrent: boolean;
+  // What shows while nothing is typed: a column per workspace with its windows.
+  board: BoardState;
 };
 
 export type Action =
@@ -34,6 +38,7 @@ export type Action =
   | { type: 'another'; ticket: string }
   | { type: 'pr'; ticket: string }
   | { type: 'session'; ticket: string; windowId?: string }
+  | { type: 'closeWindow'; id: string }
   | { type: 'hide' };
 
 export type Step = { state: PanelState; action?: Action; handled: boolean };
@@ -50,11 +55,20 @@ const GROUP: Record<NonNullable<TabView['draft']> | 'ticket', string> = {
   session: 'Sessions',
 };
 
-export const emptyPanel: PanelState = { tabs: [], query: '', prefix: '', selected: 0, opening: false, startOnCurrent: false };
+export const emptyPanel: PanelState = { tabs: [], query: '', prefix: '', selected: 0, opening: false, startOnCurrent: false, board: emptyBoard };
+
+// The pre-filled prefix alone is not a search yet.
+function typed(state: PanelState): string {
+  return state.query.trim() === state.prefix ? '' : state.query.trim();
+}
+
+// Typing turns the board into the list: search the tabs, or start a ticket, an idea or a session.
+export function searching(state: PanelState): boolean {
+  return typed(state) !== '';
+}
 
 export function panelRows(state: PanelState): Row[] {
-  // The pre-filled prefix alone is not a search yet.
-  const text = state.query.trim() === state.prefix ? '' : state.query.trim();
+  const text = typed(state);
   const needle = text.toLowerCase();
   const matching = state.tabs
     .map((tab, index) => ({ kind: 'tab' as const, tab, position: index + 1 }))
@@ -133,13 +147,18 @@ export function withTabs(state: PanelState, tabs: readonly TabView[]): PanelStat
 }
 
 export function withQuery(state: PanelState, query: string): PanelState {
-  return { ...without(state, 'confirm', 'checking', 'expanded'), query, selected: 0, startOnCurrent: false };
+  return { ...without(state, 'confirm', 'checking', 'expanded'), query, selected: 0, startOnCurrent: false, board: withoutConfirm(state.board) };
+}
+
+export function withBoard(state: PanelState, columns: readonly BoardColumn[]): PanelState {
+  const board = withColumns(state.board, columns);
+  return { ...state, board: state.startOnCurrent ? boardStart(board, state.here) : board };
 }
 
 export function shown(state: PanelState, prefix: string, here: string | undefined): PanelState {
   if (state.opening) return state;
   const base = { ...without(state, 'confirm', 'checking', 'expanded', 'here'), prefix, query: prefix, ...(here !== undefined ? { here } : {}) };
-  return { ...base, selected: startRow(panelRows(base), here), startOnCurrent: true };
+  return { ...base, selected: startRow(panelRows(base), here), startOnCurrent: true, board: boardStart(state.board, here) };
 }
 
 export function checked(state: PanelState, ticket: string, warnings: string[]): PanelState {
@@ -183,24 +202,99 @@ function startClose(state: PanelState): Step {
 }
 
 // Another agent terminal, only in a ticket's tab: ideas and sessions of your own have no flow to share.
-function startAnother(state: PanelState): Step {
-  const row = selectedRow(state);
-  if (row?.kind !== 'tab' || row.tab.draft !== undefined) return { state, handled: true };
-  return { state: without(state, 'confirm'), action: { type: 'another', ticket: row.tab.task.ticket }, handled: true };
+function startAnother(state: PanelState, tab: TabView | undefined): Step {
+  if (tab === undefined || tab.draft !== undefined) return { state, handled: true };
+  return { state: without(state, 'confirm'), action: { type: 'another', ticket: tab.task.ticket }, handled: true };
 }
 
 // Straight to the ticket's PR, or to its agent's terminal: without its window, the tab opens.
-function jump(state: PanelState, to: 'pr' | 'session'): Step {
-  const row = selectedRow(state);
-  if (row?.kind !== 'tab') return { state, handled: true };
-  const { tab } = row;
+function jump(state: PanelState, tab: TabView | undefined, to: 'pr' | 'session'): Step {
+  if (tab === undefined) return { state, handled: true };
   const ticket = tab.task.ticket;
   if (to === 'pr') return tab.pullRequest === undefined ? { state, handled: true } : { state, action: { type: 'pr', ticket }, handled: true };
   return { state, action: { type: 'session', ticket, ...(tab.terminalId !== undefined ? { windowId: tab.terminalId } : {}) }, handled: true };
 }
 
+function rowTab(state: PanelState): TabView | undefined {
+  const row = selectedRow(state);
+  return row?.kind === 'tab' ? row.tab : undefined;
+}
+
+// What a tile or a window on the board opens: the window, the tab, or main.
+function boardTarget(state: PanelState, column: number, row: number): Row | undefined {
+  const target = state.board.columns[column];
+  if (target === undefined) return undefined;
+  const window = target.windows[row] ?? (target.kind === 'spare' ? target.windows[0] : undefined);
+  if (window !== undefined) return { kind: 'window', window, ticket: target.tab?.task.ticket ?? target.workspace };
+  if (target.kind === 'home') return { kind: 'main' };
+  const { tab } = target;
+  if (tab === undefined) return undefined;
+  return { kind: 'tab', tab, position: state.tabs.findIndex(candidate => candidate.task.ticket === tab.task.ticket) + 1 };
+}
+
+function boardOpen(state: PanelState): Step {
+  if (state.confirm !== undefined) return enter(state);
+  const { board } = state;
+  if (board.confirm !== undefined) return { state: { ...state, board: withoutConfirm(board) }, action: { type: 'closeWindow', id: board.confirm }, handled: true };
+  if (state.checking !== undefined) return { state, handled: true };
+  const row = boardTarget(state, board.column, board.row);
+  return row === undefined ? { state, handled: true } : { state, action: { type: 'open', row }, handled: true };
+}
+
+// ⌘⌫ on a window asks to close that window; on a tile, the tab, with the same check as the list.
+function boardClose(state: PanelState): Step {
+  const { board } = state;
+  const window = selectedWindow(board);
+  if (window !== undefined) return { state: { ...without(state, 'confirm', 'checking'), board: { ...board, confirm: window.id } }, handled: true };
+  const tab = selectedColumn(board)?.tab;
+  if (tab === undefined) return { state, handled: true };
+  const ticket = tab.task.ticket;
+  return { state: { ...without(state, 'confirm'), checking: ticket, board: withoutConfirm(board) }, action: { type: 'check', ticket }, handled: true };
+}
+
+const ARROWS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] as const;
+
+function boardKey(state: PanelState, { key, meta }: Key): Step {
+  const arrow = ARROWS.find(candidate => candidate === key);
+  if (arrow !== undefined) return { state: { ...without(state, 'confirm', 'checking'), board: moveSelection(state.board, arrow) }, handled: true };
+  if (state.opening) return { state, handled: true };
+  if (key === 'Enter') return boardOpen(state);
+  if (key === 'Escape' && state.board.confirm !== undefined) return { state: { ...state, board: withoutConfirm(state.board) }, handled: true };
+  if (key === 'Escape') return escape(state);
+  if (!meta) return { state, handled: false };
+  const tab = selectedColumn(state.board)?.tab;
+  if (key === 'Backspace') return boardClose(state);
+  if (key.toLowerCase() === 'n') return startAnother(state, tab);
+  if (key.toLowerCase() === 'p') return jump(state, tab, 'pr');
+  if (key.toLowerCase() === 't') return jump(state, tab, 'session');
+  return { state, handled: false };
+}
+
+// The pointer over a window or a tile selects it, so the card beside the board describes it.
+export function onBoardHover(state: PanelState, column: number, row: number): PanelState {
+  if (state.board.column === column && state.board.row === row) return state;
+  return { ...without(state, 'confirm', 'checking'), startOnCurrent: false, board: select(state.board, column, row) };
+}
+
+// A click opens the window or tile, exactly as ⏎ on it does.
+export function onBoardClick(state: PanelState, column: number, row: number): Step {
+  if (state.opening) return { state, handled: false };
+  const next = { ...without(state, 'confirm', 'checking'), startOnCurrent: false, board: select(state.board, column, row) };
+  const target = boardTarget(next, column, row);
+  return target === undefined ? { state: next, handled: true } : { state: next, action: { type: 'open', row: target }, handled: true };
+}
+
+export function panelHints(state: PanelState): string[] {
+  if (state.confirm !== undefined) return [`⏎ Close ${state.confirm.ticket}`, 'esc Keep it open'];
+  const closing = state.board.confirm === undefined ? undefined : state.board.columns.flatMap(column => column.windows).find(window => window.id === state.board.confirm);
+  if (closing !== undefined) return [`⏎ Close ${closing.app}`, 'esc Keep it open'];
+  if (!searching(state)) return ['⏎ Open', '← → ↑ ↓ Move', '⌘P PR', '⌘T Agent', '⌘N Another agent', '⌘⌫ Close', 'Type to search or start a ticket'];
+  return ['⏎ Open', state.expanded !== undefined ? '← Hide windows' : '→ Windows', '⌘P PR', '⌘T Agent', '⌘N Another agent', '⌘⌫ Close'];
+}
+
 export function onKey(before: PanelState, { key, meta, caretAtEnd }: Key): Step {
   const state = { ...before, startOnCurrent: false };
+  if (!searching(state)) return boardKey(state, { key, meta, caretAtEnd });
   if (key === 'ArrowDown' || key === 'ArrowUp') {
     const count = panelRows(state).length;
     const selected = count === 0 ? 0 : (state.selected + (key === 'ArrowDown' ? 1 : count - 1)) % count;
@@ -213,9 +307,9 @@ export function onKey(before: PanelState, { key, meta, caretAtEnd }: Key): Step 
   }
   if (key === 'Enter') return enter(state);
   if (key === 'Backspace' && meta) return startClose(state);
-  if (key.toLowerCase() === 'n' && meta) return startAnother(state);
-  if (key.toLowerCase() === 'p' && meta) return jump(state, 'pr');
-  if (key.toLowerCase() === 't' && meta) return jump(state, 'session');
+  if (key.toLowerCase() === 'n' && meta) return startAnother(state, rowTab(state));
+  if (key.toLowerCase() === 'p' && meta) return jump(state, rowTab(state), 'pr');
+  if (key.toLowerCase() === 't' && meta) return jump(state, rowTab(state), 'session');
   if (key === 'Escape') return escape(state);
   return { state, handled: false };
 }

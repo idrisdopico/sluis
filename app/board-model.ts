@@ -11,6 +11,7 @@ export type BoardColumn = {
   windows: BoardWindow[];
 };
 
+// `row` -1 is the column's tile, the tab itself; 0 and up are its windows.
 export type BoardState = {
   columns: readonly BoardColumn[];
   column: number;
@@ -19,17 +20,7 @@ export type BoardState = {
   confirm?: string;
 };
 
-export type BoardAction =
-  | { type: 'focus'; id: string }
-  | { type: 'open'; column: BoardColumn }
-  | { type: 'pr'; ticket: string }
-  | { type: 'another'; ticket: string }
-  | { type: 'close'; id: string }
-  | { type: 'hide' };
-
-export type BoardStep = { state: BoardState; action?: BoardAction; handled: boolean };
-
-export const emptyBoard: BoardState = { columns: [], column: 0, row: 0 };
+export const emptyBoard: BoardState = { columns: [], column: 0, row: -1 };
 
 const text = (value: unknown): string => (typeof value === 'string' || typeof value === 'number' ? String(value) : '');
 
@@ -78,81 +69,40 @@ export function selectedWindow(state: BoardState): BoardWindow | undefined {
   return selectedColumn(state)?.windows[state.row];
 }
 
-function withoutConfirm(state: BoardState): BoardState {
+export function withoutConfirm(state: BoardState): BoardState {
   return { columns: state.columns, column: state.column, row: state.row };
 }
 
-function clamp(state: BoardState, column: number, row: number): BoardState {
+export function select(state: BoardState, column: number, row: number): BoardState {
   const columnAt = Math.max(0, Math.min(column, state.columns.length - 1));
   const count = state.columns[columnAt]?.windows.length ?? 0;
-  return { ...withoutConfirm(state), column: columnAt, row: Math.max(0, Math.min(row, count - 1)) };
+  return { ...withoutConfirm(state), column: columnAt, row: Math.max(-1, Math.min(row, count - 1)) };
+}
+
+export function moveSelection(state: BoardState, key: 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown'): BoardState {
+  if (key === 'ArrowLeft') return select(state, state.column - 1, state.row);
+  if (key === 'ArrowRight') return select(state, state.column + 1, state.row);
+  return select(state, state.column, state.row + (key === 'ArrowDown' ? 1 : -1));
+}
+
+// Shown: on the tile of the workspace you are on.
+export function boardStart(state: BoardState, here: string | undefined): BoardState {
+  const column = state.columns.findIndex(candidate => candidate.workspace === here);
+  return select(state, Math.max(column, 0), -1);
 }
 
 const hasWindow = (columns: readonly BoardColumn[], id: string | undefined): boolean =>
   columns.some(column => column.windows.some(window => window.id === id));
 
-// A refresh keeps the selected window selected, wherever it moved to.
+// A refresh keeps the selection on the same window, wherever it moved to, or on the same tile.
 export function withColumns(state: BoardState, columns: readonly BoardColumn[]): BoardState {
   const id = selectedWindow(state)?.id;
-  const column = columns.findIndex(candidate => candidate.windows.some(window => window.id === id));
+  const workspace = selectedColumn(state)?.workspace;
+  const windowColumn = columns.findIndex(candidate => candidate.windows.some(window => window.id === id));
+  const tileColumn = columns.findIndex(candidate => candidate.workspace === workspace);
   const next =
-    id !== undefined && column !== -1
-      ? { ...state, columns, column, row: columns[column]?.windows.findIndex(window => window.id === id) ?? 0 }
-      : clamp({ ...state, columns }, state.column, state.row);
+    id !== undefined && windowColumn !== -1
+      ? { ...state, columns, column: windowColumn, row: columns[windowColumn]?.windows.findIndex(window => window.id === id) ?? 0 }
+      : select({ ...state, columns }, tileColumn !== -1 ? tileColumn : state.column, id === undefined ? -1 : state.row);
   return state.confirm !== undefined && hasWindow(columns, state.confirm) ? { ...next, confirm: state.confirm } : withoutConfirm(next);
-}
-
-export function select(state: BoardState, column: number, row: number): BoardState {
-  return clamp(state, column, row);
-}
-
-function ticketOf(column: BoardColumn | undefined): string | undefined {
-  return column?.kind === 'ticket' ? column.tab?.task.ticket : undefined;
-}
-
-// Where ⏎ takes you: the selected window, else the column's workspace.
-function goAction(state: BoardState): BoardAction | undefined {
-  const window = selectedWindow(state);
-  if (window !== undefined) return { type: 'focus', id: window.id };
-  const column = selectedColumn(state);
-  return column === undefined ? undefined : { type: 'open', column };
-}
-
-export function boardKey(state: BoardState, key: { key: string; meta: boolean }): BoardStep {
-  const column = selectedColumn(state);
-  const ticket = ticketOf(column);
-  if (state.confirm !== undefined) {
-    if (key.key === 'Enter') return { state: withoutConfirm(state), action: { type: 'close', id: state.confirm }, handled: true };
-    if (key.key === 'Escape') return { state: withoutConfirm(state), handled: true };
-    return { state, handled: true };
-  }
-  if (key.meta) {
-    if (key.key === 'p' && ticket !== undefined && column?.tab?.pullRequest !== undefined) return { state, action: { type: 'pr', ticket }, handled: true };
-    if (key.key === 't' && column?.tab !== undefined) {
-      const terminal = column.tab.terminalId;
-      return { state, action: terminal !== undefined ? { type: 'focus', id: terminal } : { type: 'open', column }, handled: true };
-    }
-    if (key.key === 'n' && ticket !== undefined) return { state, action: { type: 'another', ticket }, handled: true };
-    if (key.key === 'Backspace') {
-      const window = selectedWindow(state);
-      return { state: window === undefined ? state : { ...state, confirm: window.id }, handled: true };
-    }
-    return { state, handled: false };
-  }
-  if (key.key === 'ArrowLeft') return { state: clamp(state, state.column - 1, state.row), handled: true };
-  if (key.key === 'ArrowRight') return { state: clamp(state, state.column + 1, state.row), handled: true };
-  if (key.key === 'ArrowUp') return { state: clamp(state, state.column, state.row - 1), handled: true };
-  if (key.key === 'ArrowDown') return { state: clamp(state, state.column, state.row + 1), handled: true };
-  if (key.key === 'Enter') {
-    const action = goAction(state);
-    return { state, ...(action !== undefined ? { action } : {}), handled: true };
-  }
-  if (key.key === 'Escape') return { state, action: { type: 'hide' }, handled: true };
-  return { state, handled: false };
-}
-
-export function boardHints(state: BoardState): string[] {
-  const window = selectedWindow(state);
-  if (state.confirm !== undefined) return [`⏎ Close ${window?.app ?? 'the window'}`, 'esc Keep it open'];
-  return ['⏎ Open', '← → ↑ ↓ Move', '⌘P PR', '⌘T Agent', '⌘N Another agent', '⌘⌫ Close'];
 }

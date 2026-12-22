@@ -1,12 +1,16 @@
-import type { DoneCheck, TabStatus, TabView } from '../../src/domains/status';
 
 import { MAIN_WORKSPACE } from '../../src/domains/workspace/open-plan';
 import { ticketFromPaste } from '../../src/domains/workspace/ticket-key';
 
-import type { CliResult, SluisBridge } from '../bridge';
+import type { BoardColumn, BoardWindow } from '../board-model';
+import type { BoardUpdate, CliResult, MenuItem, SluisBridge } from '../bridge';
 import { isCurrent } from '../current-tab';
-import { checked, emptyPanel, onClick, onKey, panelLayout, panelRows, shown, withQuery, withTabs } from '../panel-model';
+import { checked, emptyPanel, onBoardClick, onBoardHover, onClick, onKey, panelHints, panelLayout, panelRows, searching, shown, withBoard, withQuery, withTabs } from '../panel-model';
 import type { Action, Item, PanelState, Row, Step } from '../panel-model';
+
+import { STATUS_LABEL, drawBoard, isDragging } from './board-view';
+import type { BoardHandlers } from './board-view';
+import { SVG, checkChips, element, jumpButtons, stageBar } from './draw';
 
 function bridge(): SluisBridge {
   const value: unknown = Reflect.get(window, 'sluis');
@@ -17,13 +21,6 @@ function bridge(): SluisBridge {
 
 const sluis = bridge();
 
-const STAGES = ['Plan', 'Build', 'Review', 'Ready'];
-const LABEL: Record<TabStatus, string> = {
-  waiting: 'Waiting for you',
-  failed: 'Failed',
-  working: 'Working',
-  done: 'Done',
-};
 
 const query = document.getElementById('query') as HTMLInputElement;
 const list = document.getElementById('rows') as HTMLUListElement;
@@ -31,98 +28,11 @@ const pinned = document.getElementById('pinned') as HTMLUListElement;
 const message = document.getElementById('message') as HTMLParagraphElement;
 const hints = document.getElementById('hints') as HTMLElement;
 const panel = document.querySelector('.panel') as HTMLElement;
+const columns = document.getElementById('columns') as HTMLElement;
+const details = document.getElementById('details') as HTMLElement;
 
 let state: PanelState = emptyPanel;
-
-function element<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className: string,
-  text = '',
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  node.className = className;
-  node.textContent = text;
-  return node;
-}
-
-function stageBar(index: number): HTMLElement {
-  const bar = element('span', 'stages');
-  bar.setAttribute('aria-label', `Stage ${STAGES[index] ?? ''}`);
-  STAGES.forEach((_, i) => bar.append(element('i', i <= index ? 'on' : '')));
-  return bar;
-}
-
-const SVG = 'http://www.w3.org/2000/svg';
-
-// 16 by 16, drawn with the text colour: a check's shape says which check, its colour how it stands.
-const ICON: Record<DoneCheck['id'] | 'pr' | 'agent', string[]> = {
-  ci: ['M13 6.5A5 5 0 0 0 3.6 5', 'M3 9.5A5 5 0 0 0 12.4 11', 'M3.5 2.5V5H6', 'M12.5 13.5V11H10'],
-  review: ['M1.5 8C3 5 5.3 3.5 8 3.5S13 5 14.5 8C13 11 10.7 12.5 8 12.5S3 11 1.5 8Z', 'M8 6.2A1.8 1.8 0 1 1 8 9.8A1.8 1.8 0 1 1 8 6.2Z'],
-  e2e: ['M5.5 3.5L12 8L5.5 12.5Z'],
-  alpha: ['M6 2.5H10', 'M7 2.5V6.5L3.4 12.3A1 1 0 0 0 4.3 13.5H11.7A1 1 0 0 0 12.6 12.3L9 6.5V2.5', 'M5 10H11'],
-  video: ['M2 4.5H10V11.5H2Z', 'M10 7L14 5V11L10 9'],
-  tracker: ['M2 4.5H14V7A1 1 0 0 0 14 9V11.5H2V9A1 1 0 0 0 2 7Z', 'M10 4.5V11.5'],
-  pr: ['M4.5 4V12', 'M4.5 2.5A1.5 1.5 0 1 1 4.5 5.5A1.5 1.5 0 1 1 4.5 2.5Z', 'M4.5 10.5A1.5 1.5 0 1 1 4.5 13.5A1.5 1.5 0 1 1 4.5 10.5Z', 'M11.5 10.5A1.5 1.5 0 1 1 11.5 13.5A1.5 1.5 0 1 1 11.5 10.5Z', 'M11.5 10.5V6.5A2 2 0 0 0 9.5 4.5H7.5', 'M9 3L7.5 4.5L9 6'],
-  agent: ['M2 3.5H14V12.5H2Z', 'M4.5 6.5L6.5 8L4.5 9.5', 'M8 9.5H11'],
-};
-
-function icon(name: keyof typeof ICON): SVGSVGElement {
-  const svg = document.createElementNS(SVG, 'svg');
-  svg.setAttribute('class', 'icon');
-  svg.setAttribute('viewBox', '0 0 16 16');
-  svg.setAttribute('aria-hidden', 'true');
-  for (const d of ICON[name]) {
-    const path = document.createElementNS(SVG, 'path');
-    path.setAttribute('d', d);
-    svg.append(path);
-  }
-  return svg;
-}
-
-const STATE_WORD: Record<DoneCheck['state'], string> = { pass: 'done', todo: 'to do', running: 'running', failed: 'failed' };
-
-// What proves the ticket is done, one icon each. One the developer can ask for with a click is a button.
-function checkChips(ticket: string, checks: readonly DoneCheck[]): HTMLElement {
-  const chips = element('div', 'checks');
-  for (const check of checks) {
-    const chip = element(check.run !== undefined ? 'button' : 'span', 'check');
-    chip.dataset.state = check.state;
-    const label = `${check.label}, ${STATE_WORD[check.state]}: ${check.detail}`;
-    chip.title = check.run !== undefined ? `${label}. Click to comment /${check.run} on the PR.` : label;
-    chip.setAttribute('aria-label', label);
-    if (check.run === undefined) chip.setAttribute('role', 'img');
-    chip.append(icon(check.id));
-    if (check.run !== undefined && chip instanceof HTMLButtonElement) {
-      chip.type = 'button';
-      chip.dataset.run = check.run;
-      chip.dataset.ticket = ticket;
-    }
-    chips.append(chip);
-  }
-  return chips;
-}
-
-function jumpButton(kind: 'pr' | 'agent', text: string, title: string, data: Record<string, string>): HTMLButtonElement {
-  const button = element('button', 'jump');
-  button.append(icon(kind), element('span', '', text));
-  button.type = 'button';
-  button.title = title;
-  Object.assign(button.dataset, data);
-  return button;
-}
-
-// Straight to what the tab is about: its PR in the browser, its agent's terminal.
-function jumpButtons(tab: TabView): HTMLElement {
-  const jumps = element('div', 'jumps');
-  const ticket = tab.task.ticket;
-  if (tab.pullRequest !== undefined) jumps.append(jumpButton('pr', `#${tab.pullRequest}`, 'Show the PR in the browser (⌘P)', { pr: ticket }));
-  const sessions = tab.sessions ?? [{ number: 1, ...(tab.terminalId !== undefined ? { windowId: tab.terminalId } : {}) }];
-  for (const { number, windowId } of sessions) {
-    const label = sessions.length > 1 ? `Agent ${number}` : 'Agent';
-    jumps.append(jumpButton('agent', label, number === 1 ? "Go to the agent's terminal (⌘T)" : `Go to agent ${number}'s terminal`, windowId !== undefined ? { window: windowId } : { open: ticket }));
-  }
-  return jumps;
-}
+let icons: Record<string, string> = {};
 
 function windowNode(row: Extract<Row, { kind: 'window' }>, isSelected: boolean): HTMLLIElement {
   const item = element('li', isSelected ? 'row window selected' : 'row window');
@@ -190,7 +100,7 @@ function rowNode(row: Row, isSelected: boolean): HTMLLIElement {
       line.append(eyeIcon());
     }
     line.append(element('span', 'key', tab.task.ticket), element('span', 'title', tab.title));
-    main.append(line, element('div', 'detail', `${LABEL[tab.status]} · ${tab.detail}`));
+    main.append(line, element('div', 'detail', `${STATUS_LABEL[tab.status]} · ${tab.detail}`));
     const tags = element('div', 'tags');
     if (tab.checks !== undefined) tags.append(checkChips(tab.task.ticket, tab.checks));
     tags.append(jumpButtons(tab));
@@ -224,6 +134,13 @@ function itemNode(item: Item, selected: number): HTMLLIElement {
 }
 
 function render(): void {
+  const isSearching = searching(state);
+  panel.classList.toggle('searching', isSearching);
+  hints.replaceChildren(...panelHints(state).map(hint));
+  if (!isSearching) {
+    if (!isDragging()) drawBoard({ columns, details }, state, icons, board);
+    return;
+  }
   const all = panelRows(state);
   const { list: listed, pinned: pinnedItems } = panelLayout(all);
   list.replaceChildren(...listed.map(item => itemNode(item, state.selected)));
@@ -234,11 +151,6 @@ function render(): void {
     );
   }
   list.querySelector('.selected')?.scrollIntoView({ block: 'nearest' });
-  hints.replaceChildren(
-    ...(state.confirm !== undefined
-      ? [hint(`⏎ Close ${state.confirm.ticket}`), hint('esc Keep it open')]
-      : [hint('⏎ Open'), hint(state.expanded !== undefined ? '← Hide windows' : '→ Windows'), hint('⌘P PR'), hint('⌘T Agent'), hint('⌘N Another agent'), hint('⌘⌫ Close')]),
-  );
 }
 
 function say(text: string, isError = false): void {
@@ -310,6 +222,7 @@ function perform(action: Action | undefined): void {
   else if (action.type === 'another') void sluis.another(action.ticket);
   else if (action.type === 'pr') void jumpTo(sluis.openPullRequest(action.ticket));
   else if (action.type === 'session') void jumpTo(action.windowId !== undefined ? sluis.focusWindow(action.windowId) : sluis.open(action.ticket));
+  else if (action.type === 'closeWindow') void jumpTo(sluis.closeWindow(action.id));
   else sluis.hide();
 }
 
@@ -319,6 +232,40 @@ function apply(step: Step): void {
   render();
   perform(step.action);
 }
+
+async function addTo(column: BoardColumn): Promise<void> {
+  const ticket = column.kind === 'ticket' && column.tab?.draft === undefined ? column.tab?.task.ticket : undefined;
+  const items: MenuItem[] = [...(ticket !== undefined ? [{ label: 'Another agent', value: 'agent' }] : []), { label: 'Browser window', value: 'browser' }];
+  const picked = await sluis.pick(items);
+  if (picked === 'agent' && ticket !== undefined) void sluis.another(ticket);
+  if (picked === 'browser') await jumpTo(sluis.openBrowser(column.workspace));
+}
+
+async function moveTo(window: BoardWindow, workspace: string): Promise<void> {
+  if (workspace !== window.workspace) await jumpTo(sluis.moveWindow(window.id, workspace));
+}
+
+async function chooseMove(window: BoardWindow): Promise<void> {
+  const items = state.board.columns
+    .filter(column => column.workspace !== window.workspace)
+    .map(column => ({ label: column.tab !== undefined ? `${column.workspace} · ${column.tab.title}` : column.workspace, value: column.workspace }));
+  const picked = await sluis.pick(items);
+  if (picked !== undefined) await moveTo(window, picked);
+}
+
+const board: BoardHandlers = {
+  hover: (column, row) => {
+    const next = onBoardHover(state, column, row);
+    if (next === state) return;
+    state = next;
+    render();
+  },
+  open: (column, row) => apply(onBoardClick(state, column, row)),
+  add: column => void addTo(column),
+  move: (window, workspace) => void moveTo(window, workspace),
+  chooseMove: window => void chooseMove(window),
+  close: () => apply(onKey(state, { key: 'Backspace', meta: true, caretAtEnd: true })),
+};
 
 // A pasted link or key replaces the whole field, prefix included.
 query.addEventListener('paste', event => {
@@ -345,25 +292,35 @@ async function runCheck(button: HTMLElement): Promise<void> {
   say(result.message, !result.ok);
 }
 
-function clicked(event: MouseEvent): void {
+// The PR and agent buttons, and a check one can ask for, in a list row or on the board's card.
+function jumpedOrRan(event: MouseEvent): boolean {
   const jump = event.target instanceof Element ? event.target.closest<HTMLElement>('button.jump') : null;
   if (jump !== null) {
     const { pr, window: windowId, open: ticket } = jump.dataset;
     if (pr !== undefined) void jumpTo(sluis.openPullRequest(pr));
     else if (windowId !== undefined) void jumpTo(sluis.focusWindow(windowId));
     else if (ticket !== undefined) void jumpTo(sluis.open(ticket));
-    return;
+    return true;
   }
   const button = event.target instanceof Element ? event.target.closest<HTMLElement>('button[data-run]') : null;
-  if (button !== null) {
-    void runCheck(button);
-    return;
-  }
+  if (button === null) return false;
+  void runCheck(button);
+  return true;
+}
+
+function clicked(event: MouseEvent): void {
+  if (jumpedOrRan(event)) return;
   const row = event.target instanceof Element ? event.target.closest<HTMLElement>('li.row') : null;
   apply(onClick(state, Number(row?.dataset.index ?? -1)));
 }
 list.addEventListener('click', clicked);
 pinned.addEventListener('click', clicked);
+details.addEventListener('click', event => void jumpedOrRan(event));
+sluis.onBoard((next: BoardUpdate) => {
+  icons = { ...icons, ...next.icons };
+  state = withBoard(state, next.columns);
+  render();
+});
 sluis.onTabs(next => {
   state = withTabs(state, next);
   render();
@@ -378,6 +335,11 @@ sluis.onShown((prefix, workspace) => {
   query.setSelectionRange(prefix.length, prefix.length);
 });
 
+void sluis.board().then(next => {
+  icons = { ...icons, ...next.icons };
+  state = withBoard(state, next.columns);
+  render();
+});
 void sluis.tabs().then(tabs => {
   state = withTabs(state, tabs);
   render();

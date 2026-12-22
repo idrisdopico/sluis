@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { boardColumns, boardHints, boardKey, emptyBoard, parseBoardWindows, select, selectedWindow, windowName, withColumns } from '../../app/board-model';
+import { boardColumns, boardStart, emptyBoard, moveSelection, parseBoardWindows, select, selectedWindow, windowName, withColumns } from '../../app/board-model';
 import type { BoardState, BoardWindow } from '../../app/board-model';
 import type { TabView } from '../../src/domains/status';
 
@@ -22,7 +22,6 @@ const win = (id: string, workspace: string, app = 'iTerm2', title = ''): BoardWi
 const WINDOWS = [win('1', 'main', 'Slack'), win('2', 'ABC-1'), win('3', 'ABC-1', 'Dia', 'PR #7'), win('4', '3', 'Dia'), win('5', '10', 'Dia'), win('6', 'ABC-2')];
 const TABS = [tab('ABC-1', { terminalId: '2', pullRequest: 7 }), tab('ABC-2')];
 const board = (extra: Partial<BoardState> = {}): BoardState => ({ ...emptyBoard, columns: boardColumns(TABS, WINDOWS), ...extra });
-const press = (state: BoardState, key: string, meta = false) => boardKey(state, { key, meta });
 
 describe('the board', () => {
   it('reads every window with its app path and leaves out its own', () => {
@@ -53,43 +52,23 @@ describe('the board', () => {
     expect(windowName(win('4', '3', 'Dia'), undefined)).toBe('Dia');
   });
 
-  it('moves the selection with the arrows, staying inside the board and its columns', () => {
+  it('moves the selection with the arrows from tile to windows, staying inside the board', () => {
     let state = board();
-    state = press(state, 'ArrowLeft').state;
-    expect(selectedWindow(state)?.id).toBe('1');
-    state = press(press(press(state, 'ArrowRight').state, 'ArrowRight').state, 'ArrowRight').state;
-    state = press(press(state, 'ArrowDown').state, 'ArrowDown').state;
+    expect(state.row).toBe(-1);
+    state = moveSelection(state, 'ArrowLeft');
+    expect(state.column).toBe(0);
+    state = moveSelection(moveSelection(moveSelection(state, 'ArrowRight'), 'ArrowRight'), 'ArrowRight');
+    state = moveSelection(moveSelection(moveSelection(state, 'ArrowDown'), 'ArrowDown'), 'ArrowDown');
     expect(selectedWindow(state)?.id).toBe('3');
-    state = press(state, 'ArrowRight').state;
+    state = moveSelection(state, 'ArrowRight');
     expect(selectedWindow(state)?.id).toBe('6');
-    expect(selectedWindow(press(state, 'ArrowRight').state)?.id).toBe('6');
+    expect(selectedWindow(moveSelection(state, 'ArrowRight'))?.id).toBe('6');
+    expect(moveSelection(moveSelection(state, 'ArrowUp'), 'ArrowUp').row).toBe(-1);
   });
 
-  it('goes to the selected window on enter and hides on escape', () => {
-    expect(press(select(board(), 3, 1), 'Enter').action).toEqual({ type: 'focus', id: '3' });
-    expect(press(board(), 'Escape').action).toEqual({ type: 'hide' });
-  });
-
-  it("opens the tab's PR, its agent and another agent from the selected column only when it has them", () => {
-    const ticket = select(board(), 3, 1);
-    expect(press(ticket, 'p', true).action).toEqual({ type: 'pr', ticket: 'ABC-1' });
-    expect(press(ticket, 't', true).action).toEqual({ type: 'focus', id: '2' });
-    expect(press(ticket, 'n', true).action).toEqual({ type: 'another', ticket: 'ABC-1' });
-    const noPr = select(board(), 4, 0);
-    expect(press(noPr, 'p', true).action).toBeUndefined();
-    expect(press(noPr, 't', true).action).toMatchObject({ type: 'open' });
-    expect(press(board(), 'n', true).action).toBeUndefined();
-  });
-
-  it('asks before closing a window, and closes only on a second enter', () => {
-    const asked = press(select(board(), 3, 0), 'Backspace', true).state;
-    expect(asked.confirm).toBe('2');
-    expect(boardHints(asked)).toEqual(['⏎ Close iTerm2', 'esc Keep it open']);
-    expect(press(asked, 'ArrowRight').state.confirm).toBe('2');
-    expect(press(asked, 'Escape').state.confirm).toBeUndefined();
-    const closed = press(asked, 'Enter');
-    expect(closed.action).toEqual({ type: 'close', id: '2' });
-    expect(closed.state.confirm).toBeUndefined();
+  it('starts on the tile of the workspace you are on, or on home', () => {
+    expect(boardStart(board(), 'ABC-1')).toMatchObject({ column: 3, row: -1 });
+    expect(boardStart(board(), 'gone')).toMatchObject({ column: 0, row: -1 });
   });
 
   it('keeps the selected window selected when a refresh moves it, and drops a close whose window is gone', () => {
@@ -101,5 +80,12 @@ describe('the board', () => {
     const gone = withColumns(state, boardColumns(TABS, WINDOWS.filter(window => window.id !== '3')));
     expect(selectedWindow(gone)?.id).toBe('2');
     expect(gone.confirm).toBeUndefined();
+  });
+
+  it('keeps a selected tile on its tab when the columns before it change', () => {
+    const state = select(board(), 3, -1);
+    const next = withColumns(state, boardColumns(TABS, WINDOWS.filter(window => window.workspace !== '3')));
+    expect(next.columns[next.column]?.workspace).toBe('ABC-1');
+    expect(next.row).toBe(-1);
   });
 });

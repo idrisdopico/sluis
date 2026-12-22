@@ -20,6 +20,8 @@
   --failed: #ff3b30;
   --working: #0a84ff;
   --done: #34c759;
+  --hover: #0000000d;
+  --button: #0000000f;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -28,6 +30,8 @@
     --current: #0a84ff3d;
     --secondary: #98989d;
     --separator: #ffffff1f;
+    --hover: #ffffff10;
+    --button: #ffffff14;
     --track: #ffffff2e;
     --failed: #ff453a;
     --done: #30d158;
@@ -507,4 +511,250 @@ button.check:disabled {
 .row.selected .jump {
   background: #ffffff33;
   color: var(--on-accent);
+}
+
+/* The board: what shows while nothing is typed. Typing shows the list instead. */
+.panel.searching #board,
+.panel:not(.searching) #rows,
+.panel:not(.searching) #pinned {
+  display: none;
+}
+
+#board {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  border-top: 1px solid var(--separator);
+}
+
+#columns {
+  display: grid;
+  flex: 1;
+  grid-auto-columns: minmax(112px, 1fr);
+  grid-auto-flow: column;
+  gap: 12px;
+  align-items: start;
+  padding: 16px 20px;
+  overflow: auto;
+}
+
+#board .column {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-height: 100%;
+  padding-bottom: 8px;
+  border-radius: 14px;
+}
+
+#board .column.drop {
+  background: var(--hover);
+  outline: 2px dashed var(--accent);
+}
+
+#board .tile {
+  --tint: var(--secondary);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 100%;
+  height: 84px;
+  padding: 10px;
+  border: 1px solid color-mix(in srgb, var(--tint) 40%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--tint) 14%, transparent);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+#board .tile.here {
+  border-color: var(--tint);
+  box-shadow: inset 0 0 0 1px var(--tint);
+}
+
+#board .tile[data-color='0'] { --tint: var(--task-0); }
+#board .tile[data-color='1'] { --tint: var(--task-1); }
+#board .tile[data-color='2'] { --tint: var(--task-2); }
+#board .tile[data-color='3'] { --tint: var(--task-3); }
+#board .tile[data-color='4'] { --tint: var(--task-4); }
+#board .tile[data-color='5'] { --tint: var(--task-5); }
+#board .tile[data-color='6'] { --tint: var(--task-6); }
+#board .tile[data-color='7'] { --tint: var(--task-7); }
+
+#board .tile .top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--secondary);
+  font-size: 11px;
+}
+
+#board .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--secondary);
+}
+
+#board .dot[data-status='waiting'] { background: var(--waiting); }
+#board .dot[data-status='failed'] { background: var(--failed); }
+#board .dot[data-status='working'] { background: var(--working); }
+#board .dot[data-status='done'] { background: var(--done); }
+
+#board .tile .key {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+}
+
+#board .tile .state {
+  overflow: hidden;
+  color: var(--secondary);
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+#board .window {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 6px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+#board .window:hover {
+  background: var(--hover);
+}
+
+#board .selected {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+#board .confirm {
+  outline: 2px solid var(--failed);
+  outline-offset: 2px;
+}
+
+#board .window img {
+  width: 52px;
+  height: 52px;
+  pointer-events: none;
+}
+
+#board .window .name {
+  display: -webkit-box;
+  overflow: hidden;
+  max-width: 100%;
+  color: var(--secondary);
+  font-size: 11px;
+  line-height: 14px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+#board .add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 1.5px dashed var(--separator);
+  border-radius: 12px;
+  background: none;
+  color: var(--secondary);
+  cursor: pointer;
+}
+
+#board .add:hover {
+  border-color: var(--secondary);
+  color: var(--text);
+}
+
+#details {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 300px;
+  padding: 16px 20px;
+  overflow: auto;
+  border-left: 1px solid var(--separator);
+}
+
+#details .details-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+#details .details-head img {
+  width: 44px;
+  height: 44px;
+}
+
+#details .app {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+#details .name,
+#details dt {
+  color: var(--secondary);
+  font-size: 12px;
+}
+
+#details .facts {
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  gap: 8px 12px;
+  margin: 0;
+  font-size: 12px;
+}
+
+#details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+#details .tags {
+  flex-wrap: wrap;
+}
+
+#details .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#details .actions button {
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--button);
+  color: var(--text);
+  font: 500 12px -apple-system, BlinkMacSystemFont, sans-serif;
+  cursor: pointer;
+}
+
+#details .actions button:hover {
+  background: var(--hover);
+}
+
+#details .warning {
+  color: var(--failed);
+  white-space: normal;
 }

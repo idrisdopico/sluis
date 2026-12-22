@@ -8,6 +8,7 @@ import type { Rectangle } from 'electron';
 
 import { loadHubConfig } from '../src/cli/config';
 import type { TabView } from '../src/domains/status';
+import { MAIN_WORKSPACE } from '../src/domains/workspace/open-plan';
 
 import { aerospaceRun, oneAtATime } from './aerospace-calls';
 import type { AerospaceRun } from './aerospace-calls';
@@ -25,6 +26,7 @@ import type { BoardUpdate, CliResult, MenuItem } from './bridge';
 import { watchOpens } from './overlay';
 import { moveToFocusedArgs } from './panel-workspace';
 import { cliResult } from './cli-result';
+import { emptyHistory, step, visit } from './history';
 import { smokeApp } from './smoke';
 import { TRAY_GUID } from './tray-options';
 import { needsYou, newlyNeedingYou, trayTitle } from './tray-title';
@@ -32,6 +34,9 @@ import { VISIBLE_ARGS, focusedOf, parseVisible, shownOn } from './visible-worksp
 
 const SHORTCUT = 'Control+Command+Space';
 const SHORTCUT_LABEL = '⌃⌘Space';
+// Back and forward between workspaces, as ⌘[ and ⌘] do in a browser.
+const BACK = 'Control+Command+[';
+const FORWARD = 'Control+Command+]';
 const OWN_APP = 'Sluis';
 const WORKSPACE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const REFRESH_MS = 3000;
@@ -261,8 +266,32 @@ async function watchFocus(): Promise<void> {
   keepBarInPlace();
   if (next !== focused) {
     focused = next;
+    if (next !== undefined) history = visit(history, next);
     updateTray();
+    sendBar();
   }
+}
+
+let history = emptyHistory;
+// The workspaces there are now: main, every tab's, and any AeroSpace still has windows on.
+let known = new Set<string>([MAIN_WORKSPACE]);
+
+async function readKnown(): Promise<void> {
+  const listed = await aerospace(['list-workspaces', '--all']);
+  known = new Set([MAIN_WORKSPACE, ...(lastTabs ?? []).map(tab => tab.workspace), ...(listed ?? '').split('\n').map(line => line.trim()).filter(line => line !== '')]);
+}
+
+const exists = (workspace: string): boolean => known.has(workspace);
+
+// A workspace back or forward in the history; arriving there is no new visit, so forward stays.
+async function travel(by: -1 | 1): Promise<void> {
+  await readKnown();
+  const { history: moved, to } = step(history, by, exists);
+  if (to === undefined) return;
+  history = moved;
+  panel?.hide();
+  if ((await aerospace(['workspace', to])) !== undefined) focused = to;
+  sendBar();
 }
 
 // The bar: a dock down the left edge of the main screen, never focused. AeroSpace gives it a
@@ -282,6 +311,8 @@ function sendBar(): void {
     tabs: smokeBarTabs ?? lastTabs ?? [],
     here: barHere ?? focused,
     ...(battery !== undefined ? { battery } : {}),
+    canGoBack: step(history, -1, exists).to !== undefined,
+    canGoForward: step(history, 1, exists).to !== undefined,
   };
   const target = bar;
   void barLoaded.then(() => live(target)?.webContents.send('bar', update));
@@ -398,6 +429,7 @@ async function refresh(): Promise<void> {
   for (const ticket of close) void closeMovedTab(ticket);
   for (const tab of newlyNeedingYou(lastTabs, tabs, focused)) if (!close.includes(tab.task.ticket)) announce(tab);
   lastTabs = tabs;
+  await readKnown();
   updateTray();
   sendBar();
   const shown = live(panel);
@@ -427,6 +459,8 @@ function testNotification(): void {
 function trayMenu(shortcutOk: boolean): Menu {
   return Menu.buildFromTemplate([
     { label: `Open Panel  ${shortcutOk ? SHORTCUT_LABEL : '(shortcut taken by another app)'}`, click: () => void showPanel() },
+    { label: 'Back  ⌃⌘[', click: () => void travel(-1) },
+    { label: 'Forward  ⌃⌘]', click: () => void travel(1) },
     { type: 'separator' },
     {
       label: 'Show Sluis Dock',
@@ -567,6 +601,11 @@ ipcMain.handle('focus-window', async (event, value: unknown): Promise<CliResult>
   return { ok: result.ok, message: result.message };
 });
 
+ipcMain.on('travel', (_event, by: unknown) => {
+  if (by !== -1 && by !== 1) return;
+  if (smoke) smokeOpens.push(by === -1 ? 'back' : 'forward');
+  else void travel(by);
+});
 ipcMain.handle('go-main', async (event): Promise<CliResult> => {
   // From the dock, as with a tile: an open panel would pull you back.
   if (event.sender === live(bar)?.webContents) panel?.hide();
@@ -652,6 +691,8 @@ if (!smoke && !app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => {
     tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'trayTemplate.png')), TRAY_GUID);
     const shortcutOk = globalShortcut.register(SHORTCUT, togglePanel);
+    globalShortcut.register(BACK, () => void travel(-1));
+    globalShortcut.register(FORWARD, () => void travel(1));
     const menu = trayMenu(shortcutOk);
     tray.on('click', togglePanel);
     tray.on('right-click', () => tray?.popUpContextMenu(menu));

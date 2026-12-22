@@ -587,6 +587,19 @@ Covered by tests:
 
 Still by hand: dragging between columns, the native menus of + and "Move to…", the "more" hint while scrolling, and the icons Quick Look draws for each app.
 
+### A17. Back and forward between workspaces, as in a browser
+
+Must hold:
+- **History:** every workspace you land on, however you got there, joins the history (up to fifty). ⌃⌘[ goes back to the one before, ⌃⌘] forward again, from any app; the tray menu and the ‹ › at the top of the dock do the same. Going somewhere new after going back drops what was ahead.
+- **Gone workspaces:** a closed tab's workspace is skipped. With nowhere to go, nothing happens and the dock's arrow is dimmed.
+
+Covered by tests:
+
+- **`pnpm check`:** back and forward, arriving no new visit, dropping what was ahead, skipping gone workspaces and the one you are on, the limit (`test/hub/history.test.ts`).
+- **The smoke run:** the dock's arrows follow what it is sent, and a click on the lit one asks to go back.
+
+Still by hand: the shortcuts themselves, and that switching back lands on the workspace (AeroSpace).
+
 ## Where the test fake differs from the real systems
 
 The fake hub in `test/hub/hub.test.ts` (`fakeHub`) is the only stand-in for AeroSpace, the terminal and the browser. It keeps one desktop per test (windows and focus) that every `fakeHub` shares, as runs of the CLI share the real one: the window count follows the windows, and focusing a window moves you to its workspace.

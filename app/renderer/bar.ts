@@ -32,6 +32,8 @@ const today = document.getElementById('today') as HTMLElement;
 const charge = document.getElementById('charge') as HTMLElement;
 const homeItem = document.getElementById('home-item') as HTMLElement;
 const home = document.getElementById('home') as HTMLElement;
+const back = document.getElementById('back') as HTMLButtonElement;
+const forward = document.getElementById('forward') as HTMLButtonElement;
 const homeMarker = element('span', 'marker');
 
 let last: BarUpdate | undefined;
@@ -183,6 +185,8 @@ function draw(update: BarUpdate): void {
   home.toggleAttribute('aria-current', onMain);
   if (onMain) homeItem.prepend(homeMarker);
   else homeMarker.remove();
+  back.disabled = !update.canGoBack;
+  forward.disabled = !update.canGoForward;
   battery.replaceChildren(...(update.battery !== undefined ? [batteryNode(update.battery)] : []));
   charge.textContent =
     update.battery === undefined ? '' : `Battery ${update.battery.percent}%${update.battery.charging ? ', charging' : ''}`;
@@ -225,6 +229,8 @@ document.addEventListener('mouseleave', () => pointerAt(null));
 document.getElementById('panel')?.addEventListener('click', () => sluis.showPanel());
 document.getElementById('new')?.addEventListener('click', () => sluis.showPanel());
 home.addEventListener('click', () => void sluis.goMain());
+back.addEventListener('click', () => sluis.travel(-1));
+forward.addEventListener('click', () => sluis.travel(1));
 sluis.onBar(draw);
 window.addEventListener('resize', () => {
   if (last !== undefined) draw(last);

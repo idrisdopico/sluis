@@ -17,6 +17,7 @@ const bridge: SluisBridge = {
   openPullRequest: ticket => ipcRenderer.invoke('open-pr', ticket),
   focusWindow: id => ipcRenderer.invoke('focus-window', id),
   goMain: () => ipcRenderer.invoke('go-main'),
+  travel: by => ipcRenderer.send('travel', by),
   board: () => ipcRenderer.invoke('board'),
   onBoard: listener => {
     ipcRenderer.on('board', (_event, update: BoardUpdate) => listener(update));

@@ -8,6 +8,20 @@
   </head>
   <body>
     <main class="dock" id="dock">
+      <div class="nav">
+        <div class="hoverable">
+          <button type="button" class="step" id="back" aria-label="Back to the workspace before, ⌃⌘[" disabled>
+            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M7.5 2.5 4 6l3.5 3.5" /></svg>
+          </button>
+          <div class="fly" aria-hidden="true"><span class="key">Back</span><span class="detail">The workspace before · ⌃⌘[</span></div>
+        </div>
+        <div class="hoverable">
+          <button type="button" class="step" id="forward" aria-label="Forward to the next workspace, ⌃⌘]" disabled>
+            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 2.5 8 6 4.5 9.5" /></svg>
+          </button>
+          <div class="fly" aria-hidden="true"><span class="key">Forward</span><span class="detail">The workspace after · ⌃⌘]</span></div>
+        </div>
+      </div>
       <div class="hoverable">
         <button type="button" class="tile lit" id="panel" aria-label="Open the Sluis panel">
           <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3v10M13.5 3v10M2.5 9l5.5-3 5.5 3" /></svg>

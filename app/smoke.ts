@@ -291,6 +291,22 @@ async function barGoesHome({ bar, panel, opens }: SmokeApp): Promise<Check> {
   return { ...check, shown: `asked for ${opens().at(-1) ?? 'nothing'} | panel ${shownPanel.isVisible() ? 'still shown' : 'hidden'}` };
 }
 
+// The arrows at the top of the dock go back and forward, and only where there is somewhere to go.
+async function barTravels({ bar, opens }: SmokeApp): Promise<Check> {
+  const check = { name: 'dock, back and forward', expected: 'back on, forward off | asked for back' };
+  const window = bar();
+  if (window === undefined) return { ...check, shown: 'no bar window' };
+  const before = opens().length;
+  window.webContents.send('bar', { tabs: [], here: 'main', canGoBack: true, canGoForward: false });
+  await wait(300);
+  const state = await ask(
+    window,
+    `(() => { const back = document.getElementById('back'); const forward = document.getElementById('forward'); back.click(); forward.click(); return 'back ' + (back.disabled ? 'off' : 'on') + ', forward ' + (forward.disabled ? 'off' : 'on'); })()`,
+  );
+  await wait(300);
+  return { ...check, shown: `${state} | asked for ${opens().slice(before).join(', ') || 'nothing'}` };
+}
+
 // A tab with two terminals is one tile of two cards; a click on a card goes to its terminal.
 async function barStacksSessions({ bar, showBarTabs, opens }: SmokeApp): Promise<Check> {
   const check = { name: 'dock, two sessions in one tab', expected: 'ABC-1 ABC-2 | 2 cards | asked for window 902' };
@@ -460,6 +476,7 @@ export async function smokeApp(target: SmokeApp): Promise<void> {
     await barShowsTheNote(target),
     await barClickSwitches(target),
     await barGoesHome(target),
+    await barTravels(target),
     await barStacksSessions(target),
     await barShowsHovers(target),
     await barComesBack(target),

@@ -7,7 +7,7 @@ import type { OpenStep } from '../src/domains/workspace';
 
 export type CliResult = { ok: boolean; message: string };
 
-export type BarUpdate = { tabs: TabView[]; here: string | undefined; battery?: Battery };
+export type BarUpdate = { tabs: TabView[]; here: string | undefined; battery?: Battery; canGoBack: boolean; canGoForward: boolean };
 
 // Icons are data URLs, one per app path.
 export type BoardUpdate = { columns: BoardColumn[]; icons: Record<string, string> };
@@ -32,6 +32,7 @@ export type SluisBridge = {
   openPullRequest: (ticket: string) => Promise<CliResult>;
   focusWindow: (id: string) => Promise<CliResult>;
   goMain: () => Promise<CliResult>;
+  travel: (by: -1 | 1) => void;
   board: () => Promise<BoardUpdate>;
   onBoard: (listener: (update: BoardUpdate) => void) => void;
   moveWindow: (id: string, workspace: string) => Promise<CliResult>;

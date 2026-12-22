@@ -171,6 +171,33 @@ svg {
   box-shadow: none;
 }
 
+/* Back and forward, side by side above the panel button: half a tile each. */
+.nav {
+  display: flex;
+  gap: 2px;
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+}
+
+.hovered > .step:not(:disabled) {
+  background: var(--tile);
+}
+
+.step:disabled svg {
+  stroke: var(--secondary);
+  opacity: 0.4;
+}
+
 .tile.current {
   background: var(--current);
   box-shadow: inset 0 1px 0 #ffffff80, inset 0 0 0 1px #ffffff40;

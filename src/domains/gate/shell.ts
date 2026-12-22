@@ -194,9 +194,3 @@ export function splitSegments(command: string): Segment[] {
     ...scripts.map(({ reader, body }) => ({ words: [reader, '-e', body], redirects: [] })),
   ];
 }
-
-export function splitCommand(command: string): string[][] {
-  return splitSegments(command)
-    .map(segment => segment.words)
-    .filter(words => words.length > 0);
-}

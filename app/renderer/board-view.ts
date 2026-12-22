@@ -1,12 +1,12 @@
 import type { TabStatus } from '../../src/domains/status';
 
-import { windowName } from '../board-model';
-import type { BoardColumn, BoardWindow } from '../board-model';
+import { columnsOutOfView, windowName } from '../board-model';
+import type { BoardColumn, BoardWindow, Create } from '../board-model';
 import type { PanelState } from '../panel-model';
 
 import { SVG, checkChips, element, jumpButtons, stageBar } from './draw';
 
-export const STATUS_LABEL: Record<TabStatus, string> = {
+const STATUS_LABEL: Record<TabStatus, string> = {
   waiting: 'Waiting for you',
   failed: 'Failed',
   working: 'Working',
@@ -30,6 +30,12 @@ export function isDragging(): boolean {
   return dragging;
 }
 
+// A drag can end without a drop or a dragend on its button (the panel hides mid-drag); then
+// the board would stop redrawing for good.
+export function endDrag(): void {
+  dragging = false;
+}
+
 function plusIcon(): SVGSVGElement {
   const svg = document.createElementNS(SVG, 'svg');
   svg.setAttribute('class', 'icon');
@@ -49,12 +55,52 @@ function appIcon(window: BoardWindow, icons: Record<string, string>): HTMLImageE
   return image;
 }
 
-function tileWords(column: BoardColumn): { top: string; key: string; state: string } {
+type Words = { top: string; key: string; state: string };
+
+function ticketWords(ticket: string, state: string): Words {
+  const dash = ticket.lastIndexOf('-');
+  return { top: dash > 0 ? ticket.slice(0, dash) : 'Tab', key: dash > 0 ? ticket.slice(dash + 1) : ticket, state };
+}
+
+function createWords(create: Create): Words {
+  if (create.kind === 'new') return ticketWords(create.ticket, 'Open new tab');
+  if (create.kind === 'idea') return { top: 'New', key: 'Ticket', state: create.text };
+  return { top: 'New', key: 'Session', state: create.text === '' ? 'No ticket' : create.text };
+}
+
+const CREATE_DETAIL: Record<Create['kind'], string> = {
+  new: 'Sets up a workspace, a terminal and the ticket.',
+  idea: 'Plans it in a new tab; the ticket is made from the plan.',
+  session: 'Sends this to Claude in a tab of its own, no ticket.',
+};
+
+const CREATE_TERM: Record<Create['kind'], string> = { new: 'Ticket', idea: 'Idea', session: 'Text' };
+
+const CREATE_NAME: Record<Create['kind'], string> = { new: 'Open new tab', idea: 'New ticket', session: 'New session' };
+
+function createSubject(create: Create): string {
+  if (create.kind === 'new') return create.ticket;
+  return create.text === '' ? 'No ticket' : create.text;
+}
+
+function tileWords(column: BoardColumn): Words {
+  const first = column.create?.[0];
+  if (first !== undefined) return createWords(first);
   if (column.kind === 'home') return { top: 'Home', key: column.workspace, state: 'Your own apps' };
   if (column.kind === 'spare' || column.tab === undefined) return { top: 'Spare', key: column.workspace, state: 'No ticket' };
-  const ticket = column.tab.task.ticket;
-  const dash = ticket.lastIndexOf('-');
-  return { top: dash > 0 ? ticket.slice(0, dash) : 'Tab', key: dash > 0 ? ticket.slice(dash + 1) : ticket, state: column.tab.detail };
+  return ticketWords(column.tab.task.ticket, column.tab.detail);
+}
+
+function createButton(state: PanelState, create: Create, at: { column: number; row: number }, on: BoardHandlers): HTMLButtonElement {
+  const selected = at.column === state.board.column && at.row === state.board.row;
+  const button = element('button', `window create${selected ? ' selected' : ''}`);
+  button.type = 'button';
+  const mark = element('span', 'mark');
+  mark.append(plusIcon());
+  button.append(mark, element('span', 'name', CREATE_NAME[create.kind]));
+  button.addEventListener('mouseenter', () => on.hover(at.column, at.row));
+  button.addEventListener('click', () => on.open(at.column, at.row));
+  return button;
 }
 
 function windowButton(state: PanelState, window: BoardWindow, column: BoardColumn, at: { column: number; row: number }, icons: Record<string, string>, on: BoardHandlers): HTMLButtonElement {
@@ -103,6 +149,14 @@ function columnNode(state: PanelState, column: BoardColumn, index: number, icons
   });
   tile.addEventListener('click', () => on.open(index, -1));
   node.append(tile);
+  if (column.create !== undefined) {
+    tile.classList.add('create');
+    node.setAttribute('aria-label', 'Start something new');
+    const first = column.create[0];
+    if (first !== undefined) tile.setAttribute('aria-label', `${CREATE_NAME[first.kind]}: ${createSubject(first)}`);
+    column.create.slice(1).forEach((create, row) => node.append(createButton(state, create, { column: index, row }, on)));
+    return node;
+  }
   column.windows.forEach((window, row) => node.append(windowButton(state, window, column, { column: index, row }, icons, on)));
   const add = element('button', 'add');
   add.type = 'button';
@@ -143,6 +197,15 @@ function drawDetails(details: HTMLElement, state: PanelState, icons: Record<stri
   const window = column?.windows[board.row];
   details.replaceChildren();
   if (column === undefined) return;
+  const create = column.create?.[board.row + 1];
+  if (create !== undefined) {
+    const facts = element('dl', 'facts');
+    fact(facts, CREATE_TERM[create.kind], createSubject(create));
+    const actions = element('div', 'actions');
+    actions.append(action(CREATE_NAME[create.kind], () => on.open(board.column, board.row)));
+    details.append(facts, element('p', 'note', CREATE_DETAIL[create.kind]), actions);
+    return;
+  }
   if (window !== undefined) {
     const head = element('div', 'details-head');
     const words = element('div', '');
@@ -187,4 +250,35 @@ export function drawBoard(root: { columns: HTMLElement; details: HTMLElement }, 
   root.columns.replaceChildren(...state.board.columns.map((column, index) => columnNode(state, column, index, icons, on)));
   root.columns.querySelector('.selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   drawDetails(root.details, state, icons, on);
+  showMore(root.columns);
+}
+
+function moreButton(columns: HTMLElement, side: 'left' | 'right'): HTMLButtonElement | null {
+  return columns.parentElement?.querySelector<HTMLButtonElement>(`#more-${side}`) ?? null;
+}
+
+// Says how many columns are past each edge of the board; clicking one scrolls a page that way.
+function showMore(columns: HTMLElement): void {
+  const view = columns.getBoundingClientRect();
+  const spans = [...columns.querySelectorAll('.column')].map(column => column.getBoundingClientRect());
+  const counts = columnsOutOfView(spans, view);
+  for (const side of ['left', 'right'] as const) {
+    const button = moreButton(columns, side);
+    const count = counts[side];
+    columns.parentElement?.classList.toggle(`more-${side}`, count > 0);
+    if (button === null) continue;
+    button.hidden = count === 0;
+    button.textContent = side === 'left' ? `‹ ${count} more` : `${count} more ›`;
+    button.setAttribute('aria-label', `${count} more workspace${count === 1 ? '' : 's'} to the ${side}`);
+  }
+}
+
+export function watchMore(columns: HTMLElement): void {
+  columns.addEventListener('scroll', () => showMore(columns), { passive: true });
+  new ResizeObserver(() => showMore(columns)).observe(columns);
+  for (const side of ['left', 'right'] as const) {
+    moreButton(columns, side)?.addEventListener('click', () => {
+      columns.scrollBy({ left: (side === 'left' ? -1 : 1) * columns.clientWidth * 0.8, behavior: 'smooth' });
+    });
+  }
 }

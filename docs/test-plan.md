@@ -569,19 +569,22 @@ Still by hand: a real `/e2e` click, and the review recorded at the end of a real
 ### A16. The panel is a board: which apps run in which tab
 
 Must hold:
-- **Board or list:** ⌃⌘Space opens the panel. While nothing past the ticket prefix is typed it shows the board. Typing shows the list as before: matching tabs, a new tab for a ticket key, New ticket for an idea, New session. Esc clears the text and brings the board back; a second Esc hides the panel.
+- **Opening:** ⌃⌘Space opens the panel with the keys in it, so the arrows work at once, whichever app had them.
+- **Typing filters:** text past the ticket prefix keeps the columns it names (ticket, tab title, workspace, or a window's app or title), and adds one last column with what it can start: Open new tab for a ticket key without a tab, New ticket for an idea of three letters or more, New session for other text. The selection starts on the tab a typed key names, else on the first column, so a match wins ⏎. Esc clears the text and brings the whole board back; a second Esc hides the panel.
+- **Fixed sizes:** columns keep one width and every window name two lines, so a window opening or a tab closing does not resize the rest. When the columns do not fit, the cut-off side fades and says how many are there ("3 more ›"); a click on it scrolls that way.
+- **Up to date:** the board follows windows closed in their own app, also after a drag that ended outside the panel.
 - **Columns:** one per workspace: main first, then workspaces with windows and no tab in number order, then the tabs in their own order. Each column shows its windows with the app's own icon. An agent terminal is named `Agent` (`Agent 2` and so on); any other window after its title, or its app when it has none. Sluis's own windows are left out. The panel starts on the tile of the tab you are on.
 - **Going:** a click or ⏎ on a window goes to that window; on a tile, to that tab (main for home). ⌘P opens the tab's PR, ⌘T its agent, ⌘N another agent. The card beside the board shows the selected tab's status, its checks (with `/e2e` and `/alpha` as buttons), its stage, and its PR and Agent buttons.
 - **Moving:** dragging a window onto another column, or "Move to…", moves it to that workspace and keeps it selected.
 - **Adding:** the + under a column offers "Another agent" (ticket tabs only) and "Browser window". The second opens an empty browser window on that workspace (`sluis browser <workspace>`) and takes you there.
-- **Closing:** ⌘⌫ on a tile closes the tab with the same check and warnings as the list. On a window it asks first ("⏎ Close <app> · esc Keep it open"), and only a second ⏎ closes the window.
+- **Closing:** ⌘⌫ on a tile closes the tab after its close check and warnings. On a window it asks first ("⏎ Close <app> · esc Keep it open"), and only a second ⏎ closes the window.
 
 Covered by tests:
 
-- **`pnpm check`:** reading the windows with their app paths, the column order, the window names, the arrows moving from tile to windows and staying inside the board, a refresh keeping a moved window or a tile selected (`test/hub/board-model.test.ts`). In `test/hub/panel-model.test.ts`: the board until something is typed, starting on your tile, ⏎ and clicks on tiles, windows and main, closing a tab and a window, ⌘P, ⌘T and ⌘N, and every other key reaching the field. Also `openBrowser` (`test/hub/hub.test.ts`).
-- **The smoke run:** the panel draws the columns it is sent, with `Agent` and the window title as names and the board's shortcuts, and a click on a window asks for that window. The list checks type first.
+- **`pnpm check`:** reading the windows with their app paths, the column order, the window names, the arrows moving from tile to windows and staying inside the board, a refresh keeping a moved window or a tile selected (`test/hub/board-model.test.ts`). Counting the columns out of view. In `test/hub/panel-model.test.ts`: starting on your tile, ⏎ and clicks on tiles, windows and main, closing a tab and a window, ⌘P, ⌘T and ⌘N, every other key reaching the field, and typing: which columns stay, what the text can start, where the selection starts (the named key first), a refresh keeping it, and Esc. Also `openBrowser` (`test/hub/hub.test.ts`).
+- **The smoke run:** the panel draws the columns it is sent, with `Agent` and the window title as names and the board's shortcuts, and a click on a window asks for that window. Typing filters the board and offers a new tab, ticket and session; the card shows a ticket's checks and its PR and Agent buttons. The board still redraws after a drag that never ended, and the panel takes the keys from another app when shown.
 
-Still by hand: dragging between columns, the native menus of + and "Move to…", and the icons Quick Look draws for each app.
+Still by hand: dragging between columns, the native menus of + and "Move to…", the "more" hint while scrolling, and the icons Quick Look draws for each app.
 
 ## Where the test fake differs from the real systems
 

@@ -4,12 +4,19 @@ import { MAIN_WORKSPACE } from '../src/domains/workspace/open-plan';
 // `bundle` is the app's path on disk: its icon is read from there.
 export type BoardWindow = { id: string; workspace: string; app: string; title: string; bundle: string };
 
+// What typed text can start: the tab for a ticket key, a ticket from an idea, or a session.
+export type Create = { kind: 'new'; ticket: string } | { kind: 'idea'; text: string } | { kind: 'session'; text: string };
+
+// The `create` column holds no windows: its tile is the first of `create`, its rows the others.
 export type BoardColumn = {
   workspace: string;
-  kind: 'home' | 'spare' | 'ticket';
+  kind: 'home' | 'spare' | 'ticket' | 'create';
   tab?: TabView;
   windows: BoardWindow[];
+  create?: Create[];
 };
+
+export const CREATE_WORKSPACE = '+';
 
 // `row` -1 is the column's tile, the tab itself; 0 and up are its windows.
 export type BoardState = {
@@ -73,9 +80,14 @@ export function withoutConfirm(state: BoardState): BoardState {
   return { columns: state.columns, column: state.column, row: state.row };
 }
 
+function rowCount(column: BoardColumn | undefined): number {
+  if (column === undefined) return 0;
+  return column.create !== undefined ? column.create.length - 1 : column.windows.length;
+}
+
 export function select(state: BoardState, column: number, row: number): BoardState {
   const columnAt = Math.max(0, Math.min(column, state.columns.length - 1));
-  const count = state.columns[columnAt]?.windows.length ?? 0;
+  const count = rowCount(state.columns[columnAt]);
   return { ...withoutConfirm(state), column: columnAt, row: Math.max(-1, Math.min(row, count - 1)) };
 }
 
@@ -103,6 +115,31 @@ export function withColumns(state: BoardState, columns: readonly BoardColumn[]):
   const next =
     id !== undefined && windowColumn !== -1
       ? { ...state, columns, column: windowColumn, row: columns[windowColumn]?.windows.findIndex(window => window.id === id) ?? 0 }
-      : select({ ...state, columns }, tileColumn !== -1 ? tileColumn : state.column, id === undefined ? -1 : state.row);
+      : select({ ...state, columns }, tileColumn !== -1 ? tileColumn : state.column, id === undefined && selectedColumn(state)?.create === undefined ? -1 : state.row);
   return state.confirm !== undefined && hasWindow(columns, state.confirm) ? { ...next, confirm: state.confirm } : withoutConfirm(next);
+}
+
+export type Span = { left: number; right: number };
+
+// A column counts as more to that side unless at least half of it is in view.
+export function columnsOutOfView(columns: readonly Span[], view: Span): { left: number; right: number } {
+  const middle = (span: Span): number => (span.left + span.right) / 2;
+  return {
+    left: columns.filter(span => middle(span) < view.left).length,
+    right: columns.filter(span => middle(span) > view.right).length,
+  };
+}
+
+// Typed text keeps the columns it names: by ticket, tab title or workspace, or by a window's app or title.
+export function filterColumns(columns: readonly BoardColumn[], typed: string): BoardColumn[] {
+  const needle = typed.trim().toLowerCase();
+  if (needle === '') return [...columns];
+  const has = (value: string | undefined): boolean => value?.toLowerCase().includes(needle) === true;
+  return columns.filter(
+    column =>
+      has(column.workspace) ||
+      has(column.tab?.task.ticket) ||
+      has(column.tab?.title) ||
+      column.windows.some(window => has(window.app) || has(window.title)),
+  );
 }

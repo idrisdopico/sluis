@@ -11,14 +11,16 @@
       <div class="search">
         <svg class="search-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6" /><line x1="13" y1="13" x2="18" y2="18" /></svg>
         <span class="search-spinner" aria-hidden="true"></span>
-        <input id="query" type="text" spellcheck="false" autocomplete="off" aria-label="Search tabs or type a ticket key" placeholder="Search tabs or type a ticket key" aria-controls="rows" />
+        <input id="query" type="text" spellcheck="false" autocomplete="off" aria-label="Search tabs or type a ticket key" placeholder="Search tabs or type a ticket key" aria-controls="board" />
       </div>
       <section id="board" aria-label="Workspaces and their windows">
-        <div id="columns"></div>
+        <div id="lane">
+          <div id="columns"></div>
+          <button id="more-left" class="more" type="button" tabindex="-1" hidden></button>
+          <button id="more-right" class="more" type="button" tabindex="-1" hidden></button>
+        </div>
         <aside id="details" aria-live="polite"></aside>
       </section>
-      <ul id="rows" role="listbox" aria-label="Tabs"></ul>
-      <ul id="pinned" role="listbox" aria-label="New"></ul>
       <p id="message" role="status" aria-live="polite"></p>
       <footer id="hints"></footer>
     </main>

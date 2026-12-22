@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { boardColumns, boardStart, emptyBoard, moveSelection, parseBoardWindows, select, selectedWindow, windowName, withColumns } from '../../app/board-model';
+import { boardColumns, boardStart, columnsOutOfView, emptyBoard, moveSelection, parseBoardWindows, select, selectedWindow, windowName, withColumns } from '../../app/board-model';
 import type { BoardState, BoardWindow } from '../../app/board-model';
 import type { TabView } from '../../src/domains/status';
 
@@ -87,5 +87,21 @@ describe('the board', () => {
     const next = withColumns(state, boardColumns(TABS, WINDOWS.filter(window => window.workspace !== '3')));
     expect(next.columns[next.column]?.workspace).toBe('ABC-1');
     expect(next.row).toBe(-1);
+  });
+});
+
+describe('columnsOutOfView', () => {
+  const columns = [0, 1, 2, 3, 4].map(index => ({ left: index * 100, right: index * 100 + 90 }));
+
+  it('counts the columns cut off on each side', () => {
+    expect(columnsOutOfView(columns, { left: 150, right: 350 })).toEqual({ left: 2, right: 1 });
+  });
+
+  it('counts none when everything fits', () => {
+    expect(columnsOutOfView(columns, { left: 0, right: 500 })).toEqual({ left: 0, right: 0 });
+  });
+
+  it('counts a column more than half hidden as out of view', () => {
+    expect(columnsOutOfView(columns, { left: 0, right: 430 })).toEqual({ left: 0, right: 1 });
   });
 });

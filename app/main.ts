@@ -177,7 +177,10 @@ async function showPanel(reset = true): Promise<void> {
   const move = moveToFocusedArgs(target.getMediaSourceId(), workspace);
   // Fails when it is already on that workspace or AeroSpace is not running: then it is in place.
   if (move !== undefined && (await aerospace(move)) !== undefined) place();
+  // Without a Dock icon a window's focus() leaves the keys with the app you were in: take them.
+  app.focus({ steal: true });
   target.focus();
+  target.webContents.focus();
   panel.webContents.send('tabs', await readTabs());
 }
 
@@ -679,6 +682,7 @@ if (!smoke && !app.requestSingleInstanceLock()) {
         asks,
         asksDir,
         bar: () => bar,
+        showPanel: () => showPanel(),
         opens: () => smokeOpens,
         exit: code => {
           quitting = true;

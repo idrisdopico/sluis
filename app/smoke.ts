@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -33,6 +34,7 @@ type SmokeApp = {
   asks: AskWatcher;
   asksDir: string;
   bar: () => BrowserWindow | undefined;
+  showPanel: () => Promise<void>;
   showBarTabs: (tabs: TabView[]) => void;
   // The tickets the pages asked to open; the smoke run opens none of them for real.
   opens: () => string[];
@@ -112,32 +114,50 @@ const barTab = (ticket: string, status: TabView['status'], detail: string, works
   detail,
 });
 
-// A long title is cut short with an ellipsis: the stage bar and the ⌥ number stay in the row.
-async function panelFitsLongTitles({ panel }: SmokeApp): Promise<Check> {
-  const check = { name: 'panel, a long title', expected: 'title cut short | side inside the row' };
-  const window = panel();
-  if (window === undefined) return { ...check, shown: 'no panel window' };
-  const long = { ...barTab('ABC-3', 'working', 'Building'), title: `Guard preview game data out of production via ENTERTAINMENT_ENV ${'and more '.repeat(12)}` };
-  // Typed text shows the list; with nothing typed the panel is the board.
-  await ask(window, `(() => { const q = document.getElementById('query'); q.value = 'ABC'; q.dispatchEvent(new Event('input')); return ''; })()`);
-  window.webContents.send('tabs', [long]);
-  await wait(500);
-  const shown = await ask(
-    window,
-    `(() => {
-      const row = [...document.querySelectorAll('.row')].find(r => r.textContent.includes('ABC-3'));
-      if (!row) return 'no row for ABC-3';
-      const title = row.querySelector('.title');
-      const side = row.querySelector('.side').getBoundingClientRect();
-      const box = row.getBoundingClientRect();
-      return (title.scrollWidth > title.clientWidth ? 'title cut short' : 'title not cut') + ' | ' +
-        (side.right <= box.right + 0.5 && side.width > 0 ? 'side inside the row' : 'side out of the row by ' + Math.round(side.right - box.right) + ' px');
-    })()`,
-  );
-  return { ...check, shown };
+const ticketColumn = (tab: TabView, windows: { id: string; app: string; title: string }[] = []) => ({
+  workspace: tab.workspace,
+  kind: 'ticket',
+  tab,
+  windows: windows.map(window => ({ ...window, workspace: tab.workspace, bundle: '' })),
+});
+
+// Types into the search field, then sends the board until the script finds what it looks for:
+// a refresh from the real windows can land in between.
+async function boardAfterTyping(window: BrowserWindow, text: string, columns: unknown[], tabs: TabView[], script: string): Promise<string> {
+  await ask(window, `(() => { const q = document.getElementById('query'); q.value = ${JSON.stringify(text)}; q.dispatchEvent(new Event('input')); return ''; })()`);
+  let drawn = '';
+  for (let attempt = 0; attempt < 10 && drawn === ''; attempt += 1) {
+    window.webContents.send('tabs', tabs);
+    window.webContents.send('board', { icons: {}, columns });
+    await wait(100);
+    drawn = await ask(window, script);
+  }
+  return drawn;
 }
 
-// A ticket's checks show in its row; a click on /e2e asks for it and does not open the tab.
+const drawnColumns = `[...document.querySelectorAll('#board .column')].map(column => column.querySelector('.tile').getAttribute('aria-label')).join(', ')`;
+
+// Typing keeps the board: it shows the columns the text names, and what the text can start.
+async function panelFilters({ panel }: SmokeApp): Promise<Check> {
+  const check = { name: 'panel, typing filters the board', expected: 'Go to ABC-3 | Open new tab: ABC-9 | New ticket: a new idea, New session' };
+  const window = panel();
+  if (window === undefined) return { ...check, shown: 'no panel window' };
+  const tabs = [barTab('ABC-3', 'working', 'Building'), { ...barTab('XYZ-1', 'working', 'Building'), title: 'Other work' }];
+  const columns = tabs.map(tab => ticketColumn(tab));
+  const only = (text: string): string => `(() => { const drawn = ${drawnColumns}; return drawn.includes(${JSON.stringify(text)}) ? drawn : ''; })()`;
+  const named = await boardAfterTyping(window, 'abc-3', columns, tabs, only('ABC-3'));
+  const unknown = await boardAfterTyping(window, 'ABC-9', columns, tabs, only('ABC-9'));
+  const idea = await boardAfterTyping(
+    window,
+    'a new idea',
+    columns,
+    tabs,
+    `(() => { const drawn = ${drawnColumns}; const rows = [...document.querySelectorAll('#board .window.create .name')].map(name => name.textContent); return drawn.includes('New ticket') ? drawn + ', ' + rows.join(', ') : ''; })()`,
+  );
+  return { ...check, shown: [named, unknown, idea].join(' | ') };
+}
+
+// A ticket's checks show on the board's card; a click on /e2e asks for it and does not open the tab.
 async function panelShowsChecks({ panel, opens }: SmokeApp): Promise<Check> {
   const check = { name: 'panel, the checks of a ticket', expected: 'CI:pass Review:todo /e2e:todo | 1 button | Asked for /e2e. | opened nothing' };
   const window = panel();
@@ -151,17 +171,16 @@ async function panelShowsChecks({ panel, opens }: SmokeApp): Promise<Check> {
     ],
   };
   const before = opens().length;
-  // Typed text shows the list; with nothing typed the panel is the board.
-  await ask(window, `(() => { const q = document.getElementById('query'); q.value = 'ABC'; q.dispatchEvent(new Event('input')); return ''; })()`);
-  window.webContents.send('tabs', [checked]);
-  await wait(500);
-  const drawn = await ask(
+  const drawn = await boardAfterTyping(
     window,
+    'ABC-4',
+    [ticketColumn(checked)],
+    [checked],
     `(() => {
-      const row = [...document.querySelectorAll('.row')].find(r => r.textContent.includes('ABC-4'));
-      if (!row) return 'no row for ABC-4';
-      const chips = [...row.querySelectorAll('.check')].map(c => c.getAttribute('aria-label').split(',')[0] + ':' + c.dataset.state).join(' ');
-      const buttons = row.querySelectorAll('button.check');
+      const card = document.getElementById('details');
+      const chips = [...card.querySelectorAll('.check')].map(c => c.getAttribute('aria-label').split(',')[0] + ':' + c.dataset.state).join(' ');
+      if (chips === '') return '';
+      const buttons = card.querySelectorAll('button.check');
       buttons[0]?.click();
       return chips + ' | ' + buttons.length + ' button' + (buttons.length === 1 ? '' : 's');
     })()`,
@@ -171,27 +190,24 @@ async function panelShowsChecks({ panel, opens }: SmokeApp): Promise<Check> {
   return { ...check, shown: `${drawn} | ${said} | ${opens().length === before ? 'opened nothing' : `opened ${opens().at(-1) ?? ''}`}` };
 }
 
-// A ticket row takes you to its PR and its agent, and neither click opens the tab itself.
+// The board's card takes you to a ticket's PR and its agent, and neither click opens the tab itself.
 async function panelJumps({ panel, opens }: SmokeApp): Promise<Check> {
   const check = { name: 'panel, to the PR and the agent', expected: '#7 Agent | pr ABC-5, window 42' };
   const window = panel();
   if (window === undefined) return { ...check, shown: 'no panel window' };
   const before = opens().length;
-  await ask(window, `(() => { const q = document.getElementById('query'); q.value = 'ABC'; q.dispatchEvent(new Event('input')); return ''; })()`);
-  const script = `(() => {
-      const row = [...document.querySelectorAll('.row')].find(r => r.textContent.includes('ABC-5'));
-      if (!row) return '';
-      const buttons = [...row.querySelectorAll('button.jump')];
+  const tab = { ...barTab('ABC-5', 'working', 'Building'), pullRequest: 7, terminalId: '42' };
+  const drawn = await boardAfterTyping(
+    window,
+    'ABC-5',
+    [ticketColumn(tab)],
+    [tab],
+    `(() => {
+      const buttons = [...document.querySelectorAll('#details button.jump')];
       buttons.forEach(button => button.click());
       return buttons.map(button => button.textContent).join(' ');
-    })()`;
-  // A refresh from the real tabs can land in between: send the tab again until it shows.
-  let drawn = '';
-  for (let attempt = 0; attempt < 10 && drawn === ''; attempt += 1) {
-    window.webContents.send('tabs', [{ ...barTab('ABC-5', 'working', 'Building'), pullRequest: 7, terminalId: '42' }]);
-    await wait(100);
-    drawn = await ask(window, script);
-  }
+    })()`,
+  );
   await wait(300);
   return { ...check, shown: `${drawn} | ${opens().slice(before).join(', ')}` };
 }
@@ -391,13 +407,50 @@ async function boardShowsWindows({ panel, opens }: SmokeApp): Promise<Check> {
   return { ...check, shown: `${drawn} | ${opens().slice(before).join(', ')}` };
 }
 
+// A drag that never ended (the panel hid mid-drag) once froze the board: a closed window stayed on it.
+async function boardRedrawsAfterLostDrag({ panel }: SmokeApp): Promise<Check> {
+  const check = { name: 'panel, the board after a lost drag', expected: 'main:Slack,Dia' };
+  const window = panel();
+  if (window === undefined) return { ...check, shown: 'no panel window' };
+  await ask(window, `(() => { document.querySelector('#board .window')?.dispatchEvent(new DragEvent('dragstart', { dataTransfer: new DataTransfer() })); return ''; })()`);
+  window.webContents.send('shown', '', undefined);
+  const windows = [
+    { id: '41', workspace: 'main', app: 'Slack', title: '', bundle: '' },
+    { id: '44', workspace: 'main', app: 'Dia', title: '', bundle: '' },
+  ];
+  const script = `[...document.querySelectorAll('#board .column')].map(column => column.getAttribute('aria-label').split(':')[0] + ':' + [...column.querySelectorAll('.window .name')].map(name => name.textContent).join(',')).join(' ')`;
+  let drawn = '';
+  for (let attempt = 0; attempt < 10 && drawn !== check.expected; attempt += 1) {
+    window.webContents.send('board', { icons: {}, columns: [{ workspace: 'main', kind: 'home', windows }] });
+    await wait(100);
+    drawn = await ask(window, script);
+  }
+  return { ...check, shown: drawn };
+}
+
+// The shortcut comes while another app has the keys: the panel takes them, so the arrows work at once.
+async function panelTakesTheKeys({ panel, showPanel }: SmokeApp): Promise<Check> {
+  const check = { name: 'panel, takes the keys when shown', expected: 'focused | query' };
+  panel()?.hide();
+  await new Promise(resolve => execFile('osascript', ['-e', 'tell application "Finder" to activate'], resolve));
+  await wait(500);
+  await showPanel();
+  await wait(300);
+  const window = panel();
+  if (window === undefined) return { ...check, shown: 'no panel window' };
+  const active = await ask(window, `document.hasFocus() ? document.activeElement.id : 'page not focused'`);
+  return { ...check, shown: `${window.isFocused() ? 'focused' : 'not focused'} | ${active}` };
+}
+
 export async function smokeApp(target: SmokeApp): Promise<void> {
   await wait(STARTUP_MS);
   const checks = [await overlayShowsSteps(target), await panelKeepsSearch(target), await moveWindowAnswers(target),
-    await panelFitsLongTitles(target),
+    await panelFilters(target),
     await panelShowsChecks(target),
     await panelJumps(target),
     await boardShowsWindows(target),
+    await boardRedrawsAfterLostDrag(target),
+    await panelTakesTheKeys(target),
     await barShowsTabs(target),
     await barOverflows(target),
     await barShowsTheNote(target),

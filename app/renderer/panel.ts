@@ -1,16 +1,13 @@
-
-import { MAIN_WORKSPACE } from '../../src/domains/workspace/open-plan';
 import { ticketFromPaste } from '../../src/domains/workspace/ticket-key';
 
 import type { BoardColumn, BoardWindow } from '../board-model';
 import type { BoardUpdate, CliResult, MenuItem, SluisBridge } from '../bridge';
-import { isCurrent } from '../current-tab';
-import { checked, emptyPanel, onBoardClick, onBoardHover, onClick, onKey, panelHints, panelLayout, panelRows, searching, shown, withBoard, withQuery, withTabs } from '../panel-model';
-import type { Action, Item, PanelState, Row, Step } from '../panel-model';
+import { checked, emptyPanel, onBoardClick, onBoardHover, onKey, panelHints, shown, withBoard, withQuery, withTabs } from '../panel-model';
+import type { Action, PanelState, Row, Step } from '../panel-model';
 
-import { STATUS_LABEL, drawBoard, isDragging } from './board-view';
+import { drawBoard, endDrag, isDragging, watchMore } from './board-view';
 import type { BoardHandlers } from './board-view';
-import { SVG, checkChips, element, jumpButtons, stageBar } from './draw';
+import { element } from './draw';
 
 function bridge(): SluisBridge {
   const value: unknown = Reflect.get(window, 'sluis');
@@ -23,8 +20,6 @@ const sluis = bridge();
 
 
 const query = document.getElementById('query') as HTMLInputElement;
-const list = document.getElementById('rows') as HTMLUListElement;
-const pinned = document.getElementById('pinned') as HTMLUListElement;
 const message = document.getElementById('message') as HTMLParagraphElement;
 const hints = document.getElementById('hints') as HTMLElement;
 const panel = document.querySelector('.panel') as HTMLElement;
@@ -34,123 +29,13 @@ const details = document.getElementById('details') as HTMLElement;
 let state: PanelState = emptyPanel;
 let icons: Record<string, string> = {};
 
-function windowNode(row: Extract<Row, { kind: 'window' }>, isSelected: boolean): HTMLLIElement {
-  const item = element('li', isSelected ? 'row window selected' : 'row window');
-  item.setAttribute('role', 'option');
-  item.setAttribute('aria-selected', String(isSelected));
-  item.append(element('span', 'window-app', row.window.app), element('span', 'title', row.window.title || row.window.app));
-  if (isSelected) item.append(element('span', 'hint', '⏎ Focus'));
-  return item;
-}
-
-function eyeIcon(): SVGSVGElement {
-  const svg = document.createElementNS(SVG, 'svg');
-  svg.setAttribute('class', 'eye');
-  svg.setAttribute('viewBox', '0 0 16 16');
-  svg.setAttribute('aria-hidden', 'true');
-  const outline = document.createElementNS(SVG, 'path');
-  outline.setAttribute('d', 'M1.5 8C3 5 5.3 3.5 8 3.5S13 5 14.5 8C13 11 10.7 12.5 8 12.5S3 11 1.5 8Z');
-  const pupil = document.createElementNS(SVG, 'circle');
-  pupil.setAttribute('cx', '8');
-  pupil.setAttribute('cy', '8');
-  pupil.setAttribute('r', '2.2');
-  svg.append(outline, pupil);
-  return svg;
-}
-
-function rowNode(row: Row, isSelected: boolean): HTMLLIElement {
-  if (row.kind === 'window') return windowNode(row, isSelected);
-  const item = element('li', isSelected ? 'row selected' : 'row');
-  item.setAttribute('role', 'option');
-  item.setAttribute('aria-selected', String(isSelected));
-  item.append(element('span', 'dot'));
-
-  const main = element('div', 'main');
-  const line = element('div', 'line');
-  const side = element('div', 'side');
-  if (row.kind === 'main') {
-    item.dataset.status = 'main';
-    if (state.here === MAIN_WORKSPACE) {
-      item.classList.add('current');
-      item.setAttribute('aria-current', 'true');
-      line.append(eyeIcon());
-    }
-    line.append(element('span', 'key', 'Main'), element('span', 'title', 'Your own workspace'));
-    main.append(line, element('div', 'detail', 'Everything outside a ticket'));
-    side.append(element('span', 'hint', '⌥0'));
-  } else if (row.kind === 'idea') {
-    item.dataset.status = 'new';
-    line.append(element('span', 'key', 'New ticket'), element('span', 'title', row.text));
-    main.append(line, element('div', 'detail', 'Plans it in a new tab; the ticket is made from the plan'));
-  } else if (row.kind === 'session') {
-    item.dataset.status = 'new';
-    line.append(element('span', 'key', 'New session'), element('span', 'title', row.text === '' ? 'No ticket' : row.text));
-    main.append(line, element('div', 'detail', row.text === '' ? 'Claude in a tab of its own, in your main checkout' : 'Sends this to Claude in a tab of its own, no ticket'));
-  } else if (row.kind === 'new') {
-    item.dataset.status = 'new';
-    line.append(element('span', 'key', row.ticket), element('span', 'title', 'Open new tab'));
-    main.append(line, element('div', 'detail', 'Sets up a workspace, a terminal and the ticket'));
-  } else {
-    const { tab } = row;
-    item.dataset.status = tab.status;
-    if (tab.color !== undefined) item.dataset.color = String(tab.color);
-    if (isCurrent(tab, state.here)) {
-      item.classList.add('current');
-      item.setAttribute('aria-current', 'true');
-      line.append(eyeIcon());
-    }
-    line.append(element('span', 'key', tab.task.ticket), element('span', 'title', tab.title));
-    main.append(line, element('div', 'detail', `${STATUS_LABEL[tab.status]} · ${tab.detail}`));
-    const tags = element('div', 'tags');
-    if (tab.checks !== undefined) tags.append(checkChips(tab.task.ticket, tab.checks));
-    tags.append(jumpButtons(tab));
-    main.append(tags);
-    if (tab.draft !== 'session') side.append(stageBar(tab.task.stageIndex));
-    if (row.position <= 9) side.append(element('span', 'hint', `⌥${row.position}`));
-  }
-  item.append(main, side);
-
-  if (state.confirm !== undefined && row.kind === 'tab' && row.tab.task.ticket === state.confirm.ticket) {
-    item.classList.add('confirming');
-    item.append(element('div', 'warning', 'Close this tab and all its windows?'));
-    for (const warning of state.confirm.warnings) item.append(element('div', 'warning', `⚠︎ ${warning}`));
-  }
-  return item;
-}
-
 function hint(text: string): HTMLElement {
   return element('span', '', text);
 }
 
-function itemNode(item: Item, selected: number): HTMLLIElement {
-  if (item.type === 'header') {
-    const header = element('li', 'group', item.label);
-    header.setAttribute('role', 'presentation');
-    return header;
-  }
-  const node = rowNode(item.row, item.index === selected);
-  node.dataset.index = String(item.index);
-  return node;
-}
-
 function render(): void {
-  const isSearching = searching(state);
-  panel.classList.toggle('searching', isSearching);
   hints.replaceChildren(...panelHints(state).map(hint));
-  if (!isSearching) {
-    if (!isDragging()) drawBoard({ columns, details }, state, icons, board);
-    return;
-  }
-  const all = panelRows(state);
-  const { list: listed, pinned: pinnedItems } = panelLayout(all);
-  list.replaceChildren(...listed.map(item => itemNode(item, state.selected)));
-  pinned.replaceChildren(...pinnedItems.map(item => itemNode(item, state.selected)));
-  if (all.length === 0) {
-    list.append(
-      element('li', 'empty', state.tabs.length === 0 ? 'No tabs yet. Type a ticket key to open one.' : 'No tab matches.'),
-    );
-  }
-  list.querySelector('.selected')?.scrollIntoView({ block: 'nearest' });
+  if (!isDragging()) drawBoard({ columns, details }, state, icons, board);
 }
 
 function say(text: string, isError = false): void {
@@ -264,7 +149,7 @@ const board: BoardHandlers = {
   add: column => void addTo(column),
   move: (window, workspace) => void moveTo(window, workspace),
   chooseMove: window => void chooseMove(window),
-  close: () => apply(onKey(state, { key: 'Backspace', meta: true, caretAtEnd: true })),
+  close: () => apply(onKey(state, { key: 'Backspace', meta: true })),
 };
 
 // A pasted link or key replaces the whole field, prefix included.
@@ -280,7 +165,7 @@ query.addEventListener('input', () => {
   render();
 });
 document.addEventListener('keydown', event => {
-  const step = onKey(state, { key: event.key, meta: event.metaKey, caretAtEnd: query.selectionStart === query.value.length });
+  const step = onKey(state, { key: event.key, meta: event.metaKey });
   if (step.handled) event.preventDefault();
   apply(step);
 });
@@ -292,7 +177,7 @@ async function runCheck(button: HTMLElement): Promise<void> {
   say(result.message, !result.ok);
 }
 
-// The PR and agent buttons, and a check one can ask for, in a list row or on the board's card.
+// The PR and agent buttons, and a check one can ask for, on the board's card.
 function jumpedOrRan(event: MouseEvent): boolean {
   const jump = event.target instanceof Element ? event.target.closest<HTMLElement>('button.jump') : null;
   if (jump !== null) {
@@ -308,13 +193,6 @@ function jumpedOrRan(event: MouseEvent): boolean {
   return true;
 }
 
-function clicked(event: MouseEvent): void {
-  if (jumpedOrRan(event)) return;
-  const row = event.target instanceof Element ? event.target.closest<HTMLElement>('li.row') : null;
-  apply(onClick(state, Number(row?.dataset.index ?? -1)));
-}
-list.addEventListener('click', clicked);
-pinned.addEventListener('click', clicked);
 details.addEventListener('click', event => void jumpedOrRan(event));
 sluis.onBoard((next: BoardUpdate) => {
   icons = { ...icons, ...next.icons };
@@ -325,7 +203,11 @@ sluis.onTabs(next => {
   state = withTabs(state, next);
   render();
 });
+watchMore(columns);
+document.addEventListener('dragend', endDrag);
+window.addEventListener('blur', endDrag);
 sluis.onShown((prefix, workspace) => {
+  endDrag();
   if (state.opening) return;
   state = shown(state, prefix, workspace);
   query.value = state.query;

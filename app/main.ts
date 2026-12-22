@@ -27,6 +27,7 @@ import { watchOpens } from './overlay';
 import { moveToFocusedArgs } from './panel-workspace';
 import { cliResult } from './cli-result';
 import { emptyHistory, step, visit } from './history';
+import { latest } from './latest';
 import { smokeApp } from './smoke';
 import { TRAY_GUID } from './tray-options';
 import { needsYou, newlyNeedingYou, trayTitle } from './tray-title';
@@ -253,8 +254,11 @@ async function watchFocus(): Promise<void> {
   // A slow AeroSpace must not pile up looks behind each other.
   if (watching) return;
   watching = true;
+  const asked = focusLook.ask();
   const output = await aerospace(VISIBLE_ARGS);
   watching = false;
+  // A switch of ours since the question: the answer may be the workspace it just left.
+  if (!focusLook.isCurrent(asked)) return;
   const visible = output === undefined ? [] : parseVisible(output);
   const next = focusedOf(visible);
   const nextBar = bar === undefined ? undefined : shownOn(visible, barMonitor);
@@ -266,13 +270,17 @@ async function watchFocus(): Promise<void> {
   keepBarInPlace();
   if (next !== focused) {
     focused = next;
-    if (next !== undefined) history = visit(history, next);
+    if (next !== undefined) {
+      history = visit(history, next);
+      known.add(next);
+    }
     updateTray();
     sendBar();
   }
 }
 
 let history = emptyHistory;
+const focusLook = latest();
 // The workspaces there are now: main, every tab's, and any AeroSpace still has windows on.
 let known = new Set<string>([MAIN_WORKSPACE]);
 
@@ -283,15 +291,19 @@ async function readKnown(): Promise<void> {
 
 const exists = (workspace: string): boolean => known.has(workspace);
 
-// A workspace back or forward in the history; arriving there is no new visit, so forward stays.
+// A workspace back or forward in the history, at once: the workspaces known from the last
+// refresh decide what is still there. Looks at the focus asked before the switch is done are
+// dropped, so the workspace it left never counts as a new visit and forward stays.
 async function travel(by: -1 | 1): Promise<void> {
-  await readKnown();
   const { history: moved, to } = step(history, by, exists);
   if (to === undefined) return;
+  focusLook.changed();
   history = moved;
-  panel?.hide();
-  if ((await aerospace(['workspace', to])) !== undefined) focused = to;
+  focused = to;
   sendBar();
+  panel?.hide();
+  await aerospace(['workspace', to]);
+  focusLook.changed();
 }
 
 // The bar: a dock down the left edge of the main screen, never focused. AeroSpace gives it a

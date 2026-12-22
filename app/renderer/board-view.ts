@@ -6,6 +6,9 @@ import type { PanelState } from '../panel-model';
 
 import { SVG, checkChips, element, jumpButtons, stageBar } from './draw';
 
+// One word on the tile, so a glance says what each tab is doing; the card has the whole line.
+const STATE_WORD: Record<TabStatus, string> = { waiting: 'Waiting', failed: 'Failed', working: 'Working', done: 'Done' };
+
 const STATUS_LABEL: Record<TabStatus, string> = {
   waiting: 'Waiting for you',
   failed: 'Failed',
@@ -88,7 +91,7 @@ function tileWords(column: BoardColumn): Words {
   if (first !== undefined) return createWords(first);
   if (column.kind === 'home') return { top: 'Home', key: column.workspace, state: 'Your own apps' };
   if (column.kind === 'spare' || column.tab === undefined) return { top: 'Spare', key: column.workspace, state: 'No ticket' };
-  return ticketWords(column.tab.task.ticket, column.tab.detail);
+  return ticketWords(column.tab.task.ticket, STATE_WORD[column.tab.status]);
 }
 
 function createButton(state: PanelState, create: Create, at: { column: number; row: number }, on: BoardHandlers): HTMLButtonElement {

@@ -174,6 +174,7 @@ function contextLines(hub: Hub, tab: StoredTab): string[] {
       ...head,
       `- ${tab.ticket} is only this tab's name in Sluis: no ticket exists yet. Plan it as a new idea; the flow's ticket step makes the ticket from the plan.`,
       '- The working folder is a clean checkout of the default branch with no branch of its own, so it belongs to no ticket.',
+      '- Before the plan settles on an approach, make three conceptual designs of what it adds or changes: three different directions, side by side as a design artifact, and give the developer the link to pick one or mix them. When the idea changes nothing anyone sees, say so and skip them.',
       ...place,
     ];
   }

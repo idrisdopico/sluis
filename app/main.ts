@@ -558,17 +558,10 @@ ipcMain.handle('run-check', async (_event, value: unknown, check: unknown): Prom
   if (result.ok) setTimeout(() => void readChecks(), AFTER_COMMAND_MS);
   return { ok: result.ok, message: result.message };
 });
-ipcMain.handle('open-pr', async (event, value: unknown): Promise<CliResult> => {
+ipcMain.handle('open-pr', async (_event, value: unknown): Promise<CliResult> => {
   const ticket = ticketArg(value);
   if (ticket === undefined) return { ok: false, message: 'Not a ticket key.' };
-  if (event.sender === live(bar)?.webContents) panel?.hide();
-  if (smoke) {
-    smokeOpens.push(`pr ${ticket}`);
-    return { ok: true, message: '' };
-  }
-  const result = await runCli(['pr', ticket]);
-  void watchFocus();
-  if (result.ok) panel?.hide();
+  const result = await leavePanel(`pr ${ticket}`, () => runCli(['pr', ticket]));
   return { ok: result.ok, message: result.message };
 });
 ipcMain.handle('close-check', async (_event, value: unknown): Promise<string[]> => {
@@ -599,17 +592,24 @@ ipcMain.on('pointer-over-dock', (event, over: unknown) => {
   const window = live(bar);
   if (window !== undefined && event.sender === window.webContents) window.setIgnoreMouseEvents(over !== true, { forward: true });
 });
-ipcMain.handle('focus-window', async (event, value: unknown): Promise<CliResult> => {
-  if (typeof value !== 'string' || !/^\d+$/.test(value)) return { ok: false, message: 'Not a window id.' };
-  // From the dock, as with a tile: an open panel would pull you back.
-  if (event.sender === live(bar)?.webContents) panel?.hide();
+// The panel goes before the switch, from the panel too: it is the active app's last window, and
+// hiding it after the switch let macOS hand the focus to a window of its own choosing. It comes
+// back only to say why a switch failed.
+async function leavePanel(target: string, run: () => Promise<CliResult>): Promise<CliResult> {
+  panel?.hide();
   if (smoke) {
-    smokeOpens.push(`window ${value}`);
+    smokeOpens.push(live(panel)?.isVisible() === true ? `${target} over the panel` : target);
     return { ok: true, message: '' };
   }
-  const result = await runCli(['window', value]);
+  const result = await run();
   void watchFocus();
-  if (result.ok) panel?.hide();
+  if (!result.ok) await showPanel(false);
+  return result;
+}
+
+ipcMain.handle('focus-window', async (_event, value: unknown): Promise<CliResult> => {
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) return { ok: false, message: 'Not a window id.' };
+  const result = await leavePanel(`window ${value}`, () => runCli(['window', value]));
   return { ok: result.ok, message: result.message };
 });
 
@@ -618,16 +618,8 @@ ipcMain.on('travel', (_event, by: unknown) => {
   if (smoke) smokeOpens.push(by === -1 ? 'back' : 'forward');
   else void travel(by);
 });
-ipcMain.handle('go-main', async (event): Promise<CliResult> => {
-  // From the dock, as with a tile: an open panel would pull you back.
-  if (event.sender === live(bar)?.webContents) panel?.hide();
-  if (smoke) {
-    smokeOpens.push('main');
-    return { ok: true, message: '' };
-  }
-  const result = await runCli(['go', '0']);
-  void watchFocus();
-  if (result.ok) panel?.hide();
+ipcMain.handle('go-main', async (): Promise<CliResult> => {
+  const result = await leavePanel('main', () => runCli(['go', '0']));
   return { ok: result.ok, message: result.message };
 });
 

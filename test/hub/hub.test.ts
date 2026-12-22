@@ -817,6 +817,7 @@ describe('opening a tab from an idea', () => {
     expect(calls.terminals[0]?.dir).toBe('/repo/.claude/worktrees/sluis-ideas');
     const context = sessionContext(hub, draftContext('NEW-1')) ?? '';
     expect(context).toContain('no ticket exists yet');
+    expect(context).toContain('three conceptual designs');
     expect(context).not.toContain('Flow files');
     expect(context).not.toContain('Stage now');
   });
@@ -830,6 +831,7 @@ describe('opening a tab from an idea', () => {
     expect(context).toContain('ABC-7');
     expect(context).toContain('https://tracker/browse/ABC-7');
     expect(context).not.toContain('no ticket exists yet');
+    expect(context).not.toContain('conceptual designs');
   });
 
   it('still knows the terminal after the draft became a ticket', () => {

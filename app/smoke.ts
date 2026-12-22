@@ -139,7 +139,7 @@ const drawnColumns = `[...document.querySelectorAll('#board .column')].map(colum
 
 // Typing keeps the board: it shows the columns the text names, and what the text can start.
 async function panelFilters({ panel }: SmokeApp): Promise<Check> {
-  const check = { name: 'panel, typing filters the board', expected: 'Go to ABC-3 | Open new tab: ABC-9 | New ticket: a new idea, New session' };
+  const check = { name: 'panel, typing filters the board', expected: 'Go to ABC-3 | Open new tab: ABC-9 | New session: a new idea, New ticket' };
   const window = panel();
   if (window === undefined) return { ...check, shown: 'no panel window' };
   const tabs = [barTab('ABC-3', 'working', 'Building'), { ...barTab('XYZ-1', 'working', 'Building'), title: 'Other work' }];
@@ -152,7 +152,7 @@ async function panelFilters({ panel }: SmokeApp): Promise<Check> {
     'a new idea',
     columns,
     tabs,
-    `(() => { const drawn = ${drawnColumns}; const rows = [...document.querySelectorAll('#board .window.create .name')].map(name => name.textContent); return drawn.includes('New ticket') ? drawn + ', ' + rows.join(', ') : ''; })()`,
+    `(() => { const drawn = ${drawnColumns}; const rows = [...document.querySelectorAll('#board .window.create .name')].map(name => name.textContent); return drawn.includes('New session') ? drawn + ', ' + rows.join(', ') : ''; })()`,
   );
   return { ...check, shown: [named, unknown, idea].join(' | ') };
 }

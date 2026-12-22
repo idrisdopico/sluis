@@ -49,13 +49,14 @@ export function searching(state: PanelState): boolean {
   return typed(state) !== '';
 }
 
-// Text that is no ticket key can be an idea for a new one, or a session; a key without a tab opens one.
+// Text that is no ticket key starts a session, or (from three letters) a ticket from the idea:
+// the session first, so ⏎ starts one. A key without a tab opens its tab.
 export function creates(state: PanelState): Create[] {
   const text = typed(state);
   if (text === '') return [];
   const key = text.toUpperCase();
   if (TICKET.test(key)) return state.tabs.some(tab => tab.task.ticket === key) ? [] : [{ kind: 'new', ticket: key }];
-  return [...(text.length >= 3 ? [{ kind: 'idea' as const, text }] : []), { kind: 'session', text }];
+  return [{ kind: 'session', text }, ...(text.length >= 3 ? [{ kind: 'idea' as const, text }] : [])];
 }
 
 // The columns the text names, then what it can start: last, so a match still wins ⏎.

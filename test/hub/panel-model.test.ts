@@ -88,15 +88,15 @@ describe('typing on the board', () => {
 
   it('keeps the columns the text names: by ticket, title, workspace, app or window title', () => {
     expect(names(typed('ABC-1'))).toEqual(['ABC-1']);
-    expect(names(typed('safari'))).toEqual(['ABC-1', 'idea+session']);
-    expect(names(typed('slack'))).toEqual(['main', 'idea+session']);
-    expect(names(typed('pr #9'))).toEqual(['ABC-2', 'idea+session']);
+    expect(names(typed('safari'))).toEqual(['ABC-1', 'session+idea']);
+    expect(names(typed('slack'))).toEqual(['main', 'session+idea']);
+    expect(names(typed('pr #9'))).toEqual(['ABC-2', 'session+idea']);
   });
 
   it('offers what the text can start last: a new tab for an unknown key, else a ticket and a session', () => {
     expect(creates(typed('ABC-9'))).toEqual([{ kind: 'new', ticket: 'ABC-9' }]);
     expect(creates(typed('abc-1'))).toEqual([]);
-    expect(creates(typed('fix the menu'))).toEqual([{ kind: 'idea', text: 'fix the menu' }, { kind: 'session', text: 'fix the menu' }]);
+    expect(creates(typed('fix the menu'))).toEqual([{ kind: 'session', text: 'fix the menu' }, { kind: 'idea', text: 'fix the menu' }]);
     expect(creates(typed('fi'))).toEqual([{ kind: 'session', text: 'fi' }]);
     expect(creates(typed('ABC-'))).toEqual([]);
   });
@@ -112,15 +112,16 @@ describe('typing on the board', () => {
     expect(press(typed('speel'), 'Enter').action).toMatchObject({ type: 'open', row: { kind: 'tab', tab: { task: { ticket: 'ABC-2' } } } });
     expect(press(typed('ABC-9'), 'Enter').action).toEqual({ type: 'open', row: { kind: 'new', ticket: 'ABC-9' } });
     const idea = typed('fix the menu');
-    expect(press(idea, 'Enter').action).toEqual({ type: 'open', row: { kind: 'idea', text: 'fix the menu' } });
-    expect(press(press(idea, 'ArrowDown').state, 'Enter').action).toEqual({ type: 'open', row: { kind: 'session', text: 'fix the menu' } });
-    expect(onBoardClick(idea, 0, 0).action).toEqual({ type: 'open', row: { kind: 'session', text: 'fix the menu' } });
+    expect(press(idea, 'Enter').action).toEqual({ type: 'open', row: { kind: 'session', text: 'fix the menu' } });
+    expect(press(press(idea, 'ArrowDown').state, 'Enter').action).toEqual({ type: 'open', row: { kind: 'idea', text: 'fix the menu' } });
+    expect(onBoardClick(idea, 0, -1).action).toEqual({ type: 'open', row: { kind: 'session', text: 'fix the menu' } });
+    expect(onBoardClick(idea, 0, 0).action).toEqual({ type: 'open', row: { kind: 'idea', text: 'fix the menu' } });
   });
 
   it('stays on the same start row when the board or the tabs refresh', () => {
-    const session = press(typed('fix the menu'), 'ArrowDown').state;
-    const after = withTabs(withBoard(session, boardColumns(tabs, windows)), tabs);
-    expect(press(after, 'Enter').action).toEqual({ type: 'open', row: { kind: 'session', text: 'fix the menu' } });
+    const idea = press(typed('fix the menu'), 'ArrowDown').state;
+    const after = withTabs(withBoard(idea, boardColumns(tabs, windows)), tabs);
+    expect(press(after, 'Enter').action).toEqual({ type: 'open', row: { kind: 'idea', text: 'fix the menu' } });
   });
 
   it('clears the text on esc and goes back to the whole board, then hides', () => {

@@ -12,7 +12,7 @@ import {
   alignApps,
   closeChecks,
   closeTab,
-  followBrowser,
+  followFocus,
   goToTab,
   listTabs,
   markingOwnFocus,
@@ -423,21 +423,23 @@ describe('restoring a tab whose windows are gone', () => {
   });
 });
 
-describe('followBrowser', () => {
+describe('followFocus', () => {
   const NOW = 1_000_000;
   const win = (id: string, workspace: string, app = 'Browser') => ({ id, workspace, app, title: id });
+  const tabOn = (hub: Hub, ticket: string) =>
+    hub.tabs.save({ ticket, title: ticket, url: '', workspace: ticket, dir: '/repo', openedAt: new Date(NOW).toISOString() });
 
   it('brings the browser window to the workspace you clicked it from', () => {
     const { hub } = fakeHub('building', true, false, { windows: [win('b-9', 'ABC-2'), win('t-1', 'ABC-1', 'iTerm2')], focusedWorkspace: 'ABC-2', focusedWindow: 'b-9' });
 
-    expect(followBrowser(hub, 'ABC-1', 'ABC-2', NOW)).toBe('Moved the Browser window to ABC-1.');
+    expect(followFocus(hub, 'ABC-1', 'ABC-2', NOW)).toBe('Moved the Browser window to ABC-1.');
     expect([machine.windows.find(w => w.id === 'b-9')?.workspace, machine.focusedWorkspace]).toEqual(['ABC-1', 'ABC-1']);
   });
 
   it('brings the window with the opened link even when your workspace has a browser window', () => {
     const { hub } = fakeHub('building', true, false, { windows: [win('b-9', 'ABC-2'), win('b-1', 'ABC-1')], focusedWorkspace: 'ABC-2', focusedWindow: 'b-9' });
 
-    expect(followBrowser(hub, 'ABC-1', 'ABC-2', NOW)).toBe('Moved the Browser window to ABC-1.');
+    expect(followFocus(hub, 'ABC-1', 'ABC-2', NOW)).toBe('Moved the Browser window to ABC-1.');
     expect([machine.windows.find(w => w.id === 'b-9')?.workspace, machine.focusedWindow]).toEqual(['ABC-1', 'b-9']);
   });
 
@@ -446,15 +448,49 @@ describe('followBrowser', () => {
     const marked = { ...hub, windows: markingOwnFocus(hub.windows, path.join(stateDir, 'own-focus')) };
     marked.windows.focusWorkspace('ABC-2');
 
-    expect(followBrowser(marked, 'ABC-1', 'ABC-2')).toBe('Sluis made this switch.');
+    expect(followFocus(marked, 'ABC-1', 'ABC-2')).toBe('Sluis made this switch.');
     expect(calls.moved).toEqual([]);
   });
 
-  it('leaves every other app where macOS put it', () => {
-    const { hub, calls } = fakeHub('building', true, false, { windows: [win('s-1', 'main', 'Slack')], focusedWorkspace: 'main', focusedWindow: 's-1' });
+  it('brings any other app to you as well', () => {
+    const { hub } = fakeHub('building', true, false, { windows: [win('s-1', 'main', 'Slack')], focusedWorkspace: 'main', focusedWindow: 's-1' });
 
-    expect(followBrowser(hub, 'ABC-1', 'main', NOW)).toBe('Not the browser.');
+    expect(followFocus(hub, 'ABC-1', 'main', NOW)).toBe('Moved the Slack window to ABC-1.');
+    expect([machine.windows[0]?.workspace, machine.focusedWorkspace]).toEqual(['ABC-1', 'ABC-1']);
+  });
+
+  it("keeps another session's agent terminal with it and takes you back, to your own terminal", () => {
+    const { hub, calls } = fakeHub('building', true, false, {
+      windows: [win('t-1', 'ABC-1', 'iTerm2'), win('t-2', 'ABC-2', 'iTerm2')],
+      focusedWorkspace: 'ABC-2',
+      focusedWindow: 't-2',
+    });
+    tabOn(hub, 'ABC-2');
+
+    expect(followFocus(hub, 'ABC-1', 'ABC-2', NOW)).toBe('Stayed on ABC-1: that terminal is the agent of ABC-2.');
     expect(calls.moved).toEqual([]);
+    expect([machine.focusedWorkspace, machine.focusedWindow]).toEqual(['ABC-1', 't-1']);
+  });
+
+  it('brings a terminal of your own, one on main, like any other window', () => {
+    const { hub } = fakeHub('building', true, false, { windows: [win('t-9', 'main', 'iTerm2')], focusedWorkspace: 'main', focusedWindow: 't-9' });
+    tabOn(hub, 'ABC-2');
+
+    expect(followFocus(hub, 'ABC-1', 'main', NOW)).toBe('Moved the iTerm2 window to ABC-1.');
+  });
+
+  it('sends a window that followed you back where it came from when the tab closes, instead of closing it', () => {
+    const { hub, calls } = fakeHub('ready', true);
+    openTab(hub, 'ABC-1');
+    machine.windows = [...machine.windows, win('s-1', 'main', 'Slack')];
+    machine.focusedWorkspace = 'main';
+    machine.focusedWindow = 's-1';
+    followFocus(hub, 'ABC-1', 'main', Date.now() + 10_000);
+    expect(machine.windows.find(w => w.id === 's-1')?.workspace).toBe('ABC-1');
+
+    closeTab(hub, 'ABC-1');
+    expect(machine.windows.find(w => w.id === 's-1')?.workspace).toBe('main');
+    expect(calls.closedWorkspaces).toEqual(['ABC-1']);
   });
 });
 

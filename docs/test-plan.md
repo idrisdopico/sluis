@@ -201,6 +201,17 @@ Must hold: `go n` goes to the tab at place n of the list, `go 0` to main, and op
     2. After each: click the terminal app's Dock icon, then the browser's. Expected: you stay on the workspace you switched to.
     3. Press ⌥1 and ⌥2 as fast as you can ten times. Expected: AeroSpace keeps running and you end on one of the two.
 
+### H8b. An app click that switches workspace
+
+Must hold: a switch Sluis did not make (macOS raised the clicked app's last window, on another workspace) never leaves you there. The window comes to you, for every app; another tab's agent terminal stays with its tab and you go back, to that app's window on your workspace when there is one. A window that came to you is remembered with where it came from, and closing the tab sends it back there (main when that tab is gone too) instead of closing it.
+
+- Covered: `test/hub/hub.test.ts`, "followFocus" (seven tests). Each rule was broken once on purpose.
+- Not covered: AeroSpace calling `workspace-changed` (the fake has no callback).
+- Manual:
+    1. On a ticket's terminal, click Slack (open on main) in the Dock. Expected: Slack comes to the ticket's workspace; you stay there.
+    2. With two tabs, on the first, click the terminal app's Dock icon right after using the second tab's terminal. Expected: you stay on the first tab, on its terminal.
+    3. Close the first tab. Expected: Slack goes back to main and stays open.
+
 ### H9. The tab list and its status
 
 Must hold: tickets first, then ideas, then sessions; within each kind waiting first, then failed, working, done. The flow's own failure, question or done wins over the agent's hooks. Each tab carries its windows and whether it is the current one.

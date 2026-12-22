@@ -14,7 +14,7 @@ import {
   closeChecks,
   closeTab,
   createHub,
-  followBrowser,
+  followFocus,
   goToTab,
   isCommandCheck,
   isSessionEvent,
@@ -45,7 +45,7 @@ const USAGE = [
   '       sluis window <window-id>          focus that window, on whichever workspace it is',
   '       sluis session-context              SessionStart hook: the tab context of $SLUIS_CONTEXT',
   '       sluis session-event <stopped|asked|working>   Stop, Notification, UserPromptSubmit and PostToolUse hooks',
-  '       sluis workspace-changed <from> <to>   AeroSpace callback: brings the browser to you',
+  '       sluis workspace-changed <from> <to>   AeroSpace callback: brings the window you clicked to you',
   '       sluis checks                      read each ticket\'s PR and tracker for what proves it is done',
   '       sluis check <ticket> <e2e|alpha>  comment /e2e or /alpha on the ticket\'s PR',
   '       sluis pr <ticket>                 show the ticket\'s PR in the browser, on its workspace',
@@ -225,7 +225,7 @@ function run(args: string[]): number {
   // AeroSpace runs this on every workspace change: it never fails loudly.
   if (command === 'workspace-changed') {
     try {
-      followBrowser(createHub(loadHubConfig()), first, second);
+      followFocus(createHub(loadHubConfig()), first, second);
     } catch {
       // A failed follow leaves you where macOS took you.
     }

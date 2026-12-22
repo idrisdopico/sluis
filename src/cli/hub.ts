@@ -100,19 +100,62 @@ export function markingOwnFocus(windows: WindowManager, file: string): WindowMan
 
 const OWN_FOCUS_MS = 2000;
 
-// The browser took you to its window on another workspace: a link clicked in the terminal opened
-// there, or you clicked it in the Dock. That window comes to you, since it shows what you opened.
-// A ticket's page goes home again when you switch to that tab.
-export function followBrowser(hub: Hub, from: string | undefined, to: string | undefined, now = Date.now()): string {
+// macOS took you to another workspace: you clicked an app, and it raised its last window, which
+// was there. Every switch you make yourself goes through Sluis and leaves a mark, so this one did
+// not come from you. The window comes to you, since it shows what you clicked (a link clicked in
+// the terminal opens in the browser's last window too). Another session's agent terminal stays
+// with its session: you go back, to that app's window here when there is one.
+export function followFocus(hub: Hub, from: string | undefined, to: string | undefined, now = Date.now()): string {
   if (from === undefined || to === undefined || from === '' || from === to) return 'Nothing to follow.';
   const marked = Number(readIfPresent(ownFocusFile(hub.config.stateDir)) ?? 0);
   if (now - marked < OWN_FOCUS_MS) return 'Sluis made this switch.';
   const windows = hub.windows.windows();
   const focused = windows.find(window => window.id === hub.windows.focusedWindow());
-  if (focused?.app !== hub.config.browserApp || focused.workspace !== to) return 'Not the browser.';
+  if (focused === undefined || focused.workspace !== to) return 'No window took the focus there.';
+  const agentTerminal = focused.app === hub.terminal.appName && hub.tabs.list().some(tab => tab.workspace === to);
+  if (agentTerminal) {
+    const here = windows.find(window => window.workspace === from && window.app === focused.app);
+    if (here === undefined) hub.windows.focusWorkspace(from);
+    else hub.windows.focusWindow(here.id);
+    return `Stayed on ${from}: that terminal is the agent of ${to}.`;
+  }
   hub.windows.moveWindow(focused.id, from);
   hub.windows.focusWindow(focused.id);
-  return `Moved the ${hub.config.browserApp} window to ${from}.`;
+  rememberVisitor(hub, focused.id, readVisitors(hub)[focused.id] ?? to);
+  return `Moved the ${focused.app} window to ${from}.`;
+}
+
+// Windows that followed you into a tab, by id, with the workspace they came from.
+function visitorsFile(hub: Hub): string {
+  return path.join(hub.config.stateDir, 'visitors.json');
+}
+
+function readVisitors(hub: Hub): Record<string, string> {
+  const stored = readJson(visitorsFile(hub)) ?? {};
+  return Object.fromEntries(Object.entries(stored).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
+}
+
+function saveVisitors(hub: Hub, visitors: Record<string, string>): void {
+  const open = new Set(hub.windows.windows().map(window => window.id));
+  writeJson(visitorsFile(hub), Object.fromEntries(Object.entries(visitors).filter(([id]) => open.has(id))));
+}
+
+function rememberVisitor(hub: Hub, id: string, home: string): void {
+  saveVisitors(hub, { ...readVisitors(hub), [id]: home });
+}
+
+// Closing a tab closes what belongs to it, not a window that only followed you there: that one
+// goes back where it came from, or to main when that tab is gone too.
+function sendVisitorsHome(hub: Hub, workspace: string): void {
+  const visitors = readVisitors(hub);
+  const homes = new Set([MAIN_WORKSPACE, ...hub.tabs.list().map(tab => tab.workspace)].filter(home => home !== workspace));
+  for (const window of hub.windows.windows().filter(window => window.workspace === workspace)) {
+    const home = visitors[window.id];
+    if (home === undefined) continue;
+    hub.windows.moveWindow(window.id, homes.has(home) ? home : MAIN_WORKSPACE);
+    delete visitors[window.id];
+  }
+  saveVisitors(hub, visitors);
 }
 
 // Tracker text goes into a file the agent reads; a line break in it could pose as a line of ours.
@@ -909,6 +952,7 @@ function windowsLeft(hub: Hub, workspace: string): number {
 export function closeTab(hub: Hub, ticket: string): string {
   const tab = hub.tabs.list().find(stored => stored.ticket === ticket);
   if (tab === undefined) throw new Error(`${ticket} has no tab.`);
+  sendVisitorsHome(hub, tab.workspace);
   const closed = hub.windows.closeWorkspace(tab.workspace);
   const left = windowsLeft(hub, tab.workspace);
   if (left > 0) {

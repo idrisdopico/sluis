@@ -580,6 +580,10 @@ ipcMain.handle('close', async (_event, value: unknown): Promise<CliResult> => {
 ipcMain.handle('another', async (_event, value: unknown): Promise<CliResult> => {
   const ticket = ticketArg(value);
   if (ticket === undefined) return { ok: false, message: 'Not a ticket key.' };
+  if (smoke) {
+    smokeOpens.push(`another ${ticket}`);
+    return { ok: true, message: '' };
+  }
   const result = await runCli(['another', ticket]);
   if (result.ok) panel?.hide();
   else notify(`No new session for ${ticket}`, result.message);

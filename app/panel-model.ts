@@ -176,7 +176,11 @@ export function onKey(before: PanelState, { key, meta }: Key): Step {
   if (key === 'Enter') return boardOpen(state);
   if (key === 'Escape') return escape(state);
   if (!meta) return { state, handled: false };
-  const tab = selectedColumn(state.board)?.tab;
+  const column = selectedColumn(state.board);
+  const tab = column?.tab;
+  if (column?.kind === 'home' && ['t', 'n'].includes(key.toLowerCase())) {
+    return { state, action: { type: 'open', row: { kind: 'session', text: '' } }, handled: true };
+  }
   if (key === 'Backspace') return boardClose(state);
   if (key.toLowerCase() === 'n') return startAnother(state, tab);
   if (key.toLowerCase() === 'p') return jump(state, tab, 'pr');
@@ -202,5 +206,7 @@ export function panelHints(state: PanelState): string[] {
   if (state.confirm !== undefined) return [`⏎ Close ${state.confirm.ticket}`, 'esc Keep it open'];
   const closing = state.board.confirm === undefined ? undefined : state.board.columns.flatMap(column => column.windows).find(window => window.id === state.board.confirm);
   if (closing !== undefined) return [`⏎ Close ${closing.app}`, 'esc Keep it open'];
-  return ['⏎ Open', '← → ↑ ↓ Move', '⌘P PR', '⌘T Agent', '⌘N Another agent', '⌘⌫ Close', searching(state) ? 'esc Clear' : 'Type to search or start a ticket'];
+  const last = searching(state) ? 'esc Clear' : 'Type to search or start a ticket';
+  if (selectedColumn(state.board)?.kind === 'home') return ['⏎ Open', '← → ↑ ↓ Move', '⌘N New session', last];
+  return ['⏎ Open', '← → ↑ ↓ Move', '⌘P PR', '⌘T Agent', '⌘N Another agent', '⌘⌫ Close', last];
 }

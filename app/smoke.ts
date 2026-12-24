@@ -212,6 +212,24 @@ async function panelJumps({ panel, opens }: SmokeApp): Promise<Check> {
   return { ...check, shown: `${drawn} | ${opens().slice(before).join(', ')}` };
 }
 
+// ⌘T and ⌘N as real key presses, which pass through the app menu as the keyboard does.
+async function panelStartsAgents({ panel, opens }: SmokeApp): Promise<Check> {
+  const check = { name: 'panel, ⌘T and ⌘N', expected: 'window 42, another ABC-5' };
+  const window = panel();
+  if (window === undefined) return { ...check, shown: 'no panel window' };
+  const before = opens().length;
+  const tab = { ...barTab('ABC-5', 'working', 'Building'), terminalId: '42' };
+  await boardAfterTyping(window, 'ABC-5', [ticketColumn(tab)], [tab], drawnColumns);
+  window.focus();
+  for (const keyCode of ['T', 'N']) {
+    window.webContents.sendInputEvent({ type: 'keyDown', keyCode, modifiers: ['meta'] });
+    window.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers: ['meta'] });
+    await wait(200);
+  }
+  await wait(300);
+  return { ...check, shown: opens().slice(before).join(', ') || 'nothing' };
+}
+
 const tileKeys = `[...document.querySelectorAll('#tabs > .item')].map(item => item.dataset.ticket)`;
 
 // The dock draws the tabs it is sent, and its clock runs on a page that never has focus.
@@ -476,6 +494,7 @@ export async function smokeApp(target: SmokeApp): Promise<void> {
     await barShowsTheNote(target),
     await barClickSwitches(target),
     await barGoesHome(target),
+    await panelStartsAgents(target),
     await barTravels(target),
     await barStacksSessions(target),
     await barShowsHovers(target),

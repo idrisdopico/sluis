@@ -62,13 +62,19 @@ describe('the board', () => {
     expect(press(window.state, 'Enter').action).toEqual({ type: 'closeWindow', id: '2' });
   });
 
-  it("opens the selected tab's PR, its agent and another agent, and nothing for main", () => {
+  it("opens the selected tab's PR, its agent and another agent", () => {
     const state = board();
     expect(press(state, 'p', true).action).toEqual({ type: 'pr', ticket: 'ABC-1' });
     expect(press(state, 't', true).action).toEqual({ type: 'session', ticket: 'ABC-1', windowId: '2' });
     expect(press(state, 'n', true).action).toEqual({ type: 'another', ticket: 'ABC-1' });
-    const home = at(state, 0, -1);
-    for (const key of ['p', 't', 'n', 'Backspace']) expect(press(home, key, true).action).toBeUndefined();
+  });
+
+  it('starts a new session from main with ⌘T or ⌘N, and has no PR or close there', () => {
+    const home = at(board(), 0, -1);
+    for (const key of ['t', 'n']) expect(press(home, key, true).action).toEqual({ type: 'open', row: { kind: 'session', text: '' } });
+    for (const key of ['p', 'Backspace']) expect(press(home, key, true).action).toBeUndefined();
+    expect(panelHints(home)).toContain('⌘N New session');
+    expect(panelHints(home)).not.toContain('⌘N Another agent');
   });
 
   it('hides on esc, and lets every other key reach the search field', () => {

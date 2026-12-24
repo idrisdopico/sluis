@@ -543,8 +543,13 @@ ipcMain.handle('idea', async (_event, value: unknown): Promise<CliResult> => {
   void refresh();
   return { ok: result.ok, message: result.message };
 });
-ipcMain.handle('session', async (_event, value: unknown): Promise<CliResult> => {
-  const result = await runCli(['session', ...(typeof value === 'string' && value.trim() !== '' ? [value] : [])]);
+// Details go as one argument, never through a shell: line breaks and quotes reach the CLI as typed.
+function detailsArgs(details: unknown): string[] {
+  return typeof details === 'string' && details.trim() !== '' ? ['--details', details] : [];
+}
+
+ipcMain.handle('session', async (_event, value: unknown, details: unknown): Promise<CliResult> => {
+  const result = await runCli(['session', ...(typeof value === 'string' && value.trim() !== '' ? [value] : []), ...detailsArgs(details)]);
   if (result.ok) panel?.hide();
   else await showPanel(false);
   void refresh();
@@ -577,14 +582,14 @@ ipcMain.handle('close', async (_event, value: unknown): Promise<CliResult> => {
   void refresh();
   return { ok: result.ok, message: result.message };
 });
-ipcMain.handle('another', async (_event, value: unknown): Promise<CliResult> => {
+ipcMain.handle('another', async (_event, value: unknown, details: unknown): Promise<CliResult> => {
   const ticket = ticketArg(value);
   if (ticket === undefined) return { ok: false, message: 'Not a ticket key.' };
   if (smoke) {
-    smokeOpens.push(`another ${ticket}`);
+    smokeOpens.push(`another ${[ticket, ...detailsArgs(details)].join(' ')}`);
     return { ok: true, message: '' };
   }
-  const result = await runCli(['another', ticket]);
+  const result = await runCli(['another', ticket, ...detailsArgs(details)]);
   if (result.ok) panel?.hide();
   else notify(`No new session for ${ticket}`, result.message);
   void refresh();

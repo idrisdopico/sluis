@@ -230,6 +230,37 @@ async function panelStartsAgents({ panel, opens }: SmokeApp): Promise<Check> {
   return { ...check, shown: opens().slice(before).join(', ') || 'nothing' };
 }
 
+// ⌘D opens the details field with the keys in it; typed lines survive the redraws and ⌘⏎ sends them.
+async function panelTakesDetails({ panel, opens }: SmokeApp): Promise<Check> {
+  const check = { name: 'panel, details with ⌘D', expected: 'focus on notes | another ABC-5 --details Hi\nthere' };
+  const window = panel();
+  if (window === undefined) return { ...check, shown: 'no panel window' };
+  const before = opens().length;
+  const tab = { ...barTab('ABC-5', 'working', 'Building'), terminalId: '42' };
+  await boardAfterTyping(window, 'ABC-5', [ticketColumn(tab)], [tab], drawnColumns);
+  window.focus();
+  const press = async (keyCode: string, modifiers: ('meta' | 'shift')[] = []): Promise<void> => {
+    window.webContents.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
+    if (keyCode.length === 1 && modifiers.length === 0) window.webContents.sendInputEvent({ type: 'char', keyCode, modifiers });
+    window.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
+    await wait(60);
+  };
+  await press('D', ['meta']);
+  await wait(200);
+  const focused = await ask(window, '"focus on " + (document.activeElement?.id || "nothing")');
+  for (const key of 'Hi') await press(key);
+  window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Return' });
+  window.webContents.sendInputEvent({ type: 'char', keyCode: '\r' });
+  window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Return' });
+  await wait(60);
+  window.webContents.send('tabs', [tab]);
+  await wait(100);
+  for (const key of 'there') await press(key);
+  await press('Return', ['meta']);
+  await wait(300);
+  return { ...check, shown: `${focused} | ${opens().slice(before).join(', ') || 'nothing'}` };
+}
+
 const tileKeys = `[...document.querySelectorAll('#tabs > .item')].map(item => item.dataset.ticket)`;
 
 // The dock draws the tabs it is sent, and its clock runs on a page that never has focus.
@@ -495,6 +526,7 @@ export async function smokeApp(target: SmokeApp): Promise<void> {
     await barClickSwitches(target),
     await barGoesHome(target),
     await panelStartsAgents(target),
+    await panelTakesDetails(target),
     await barTravels(target),
     await barStacksSessions(target),
     await barShowsHovers(target),

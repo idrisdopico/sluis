@@ -203,6 +203,19 @@ function writeContext(hub: Hub, tab: StoredTab): string {
   return file;
 }
 
+// Your details reach the agent in your first message: Claude Code reads an @file into the prompt,
+// with every line break a typed first message cannot carry.
+function withDetails(hub: Hub, name: string, lead: string, details: string | undefined): string {
+  const text = details?.trim() ?? '';
+  if (text === '') return lead;
+  const file = path.join(hub.config.stateDir, 'details', `${name}.md`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${text}\n`);
+  return [lead, `My details for this session: @${file}`].filter(part => part !== '').join(' ');
+}
+
+const TITLE_LENGTH = 80;
+
 const CONTEXT_FILE = /^[A-Z][A-Z0-9]+-\d+\.md$/;
 
 // The ticket of a tab's context file, only when the file is one of ours.
@@ -513,7 +526,7 @@ export function openTab(
   }
 }
 
-type Source = { kind: 'tracker'; restore?: Restore } | { kind: 'idea'; text: string } | { kind: 'session'; text: string };
+type Source = { kind: 'tracker'; restore?: Restore } | { kind: 'idea'; text: string } | { kind: 'session'; text: string; details?: string };
 
 const SOURCE_LABEL: Record<Source['kind'], (ticket: string) => string> = {
   tracker: ticket => `Looking up ${ticket} in the tracker`,
@@ -533,7 +546,7 @@ function openNewTab(hub: Hub, ticket: string, report: (step: OpenStep) => void, 
   for (const id of OPEN_STEPS) report({ id, label: labels[id], state: id === 'ticket' ? 'active' : 'pending' });
 
   const { info, plan, start } =
-    source.kind === 'tracker' ? fromTracker(hub, ticket) : source.kind === 'idea' ? fromIdea(hub, ticket, source.text) : fromSession(hub, ticket, source.text);
+    source.kind === 'tracker' ? fromTracker(hub, ticket) : source.kind === 'idea' ? fromIdea(hub, ticket, source.text) : fromSession(hub, ticket, source.text, source.details);
   report({ id: 'ticket', label: `${ticket}: ${info.title}`, state: 'done' });
 
   report({ id: 'workspace', label: `Creating workspace ${plan.workspace}`, state: 'active' });
@@ -578,9 +591,11 @@ function fromIdea(hub: Hub, ticket: string, idea: string): Opening {
 }
 
 // A session of your own: the agent in your main checkout, no ticket and no flow.
-function fromSession(hub: Hub, ticket: string, text: string): Opening {
+function fromSession(hub: Hub, ticket: string, text: string, details?: string): Opening {
   const dir = hub.config.flow.mainCheckout ?? hub.flow.workDir(ticket);
-  return { info: { title: text === '' ? 'Session' : text, url: '' }, plan: { workspace: ticket, dir }, start: { free: { text } } };
+  const firstLine = oneLine(details?.trim().split('\n')[0] ?? '').slice(0, TITLE_LENGTH);
+  const title = text !== '' ? text : firstLine !== '' ? firstLine : 'Session';
+  return { info: { title, url: '' }, plan: { workspace: ticket, dir }, start: { free: { text: withDetails(hub, ticket, text, details) } } };
 }
 
 const SETTLE_TRIES = 10;
@@ -725,7 +740,7 @@ function openSessions(tab: StoredTab, windows: readonly AppWindow[]): { number: 
 }
 
 // Another agent terminal in a ticket's tab, next to the first: same workspace, folder and context.
-export function addSession(hub: Hub, ticket: string): string {
+export function addSession(hub: Hub, ticket: string, details?: string): string {
   if (!isTicketKey(ticket)) throw new Error(`'${ticket}' is not a ticket key.`);
   const unlock = lockOpen(hub, ticket);
   try {
@@ -742,7 +757,7 @@ export function addSession(hub: Hub, ticket: string): string {
       hub.terminal.openWindow({
         dir: tab.dir,
         title: `${ticket} ${oneLine(tab.title)}`,
-        command: hub.config.agentCommand,
+        command: agentCommand(hub, withDetails(hub, `${ticket}.${number}`, '', details) || undefined, undefined),
         env: { SLUIS_TICKET: ticket, SLUIS_CONTEXT: contextFile, SLUIS_SESSION: String(number) },
       }),
     );
@@ -808,19 +823,20 @@ export function openSession(
   report: (step: OpenStep) => void = () => undefined,
   onStart: () => void = () => undefined,
   ticket = nextDraftId(hub, SESSION_PREFIX),
+  details?: string,
 ): string {
   const unlock = lockOpen(hub, ticket);
   try {
     onStart();
-    return openNewTab(hub, ticket, report, { kind: 'session', text: oneLine(text) });
+    return openNewTab(hub, ticket, report, { kind: 'session', text: oneLine(text), ...(details !== undefined ? { details } : {}) });
   } finally {
     unlock();
   }
 }
 
-export function openSessionWithProgress(hub: Hub, text: string): string {
+export function openSessionWithProgress(hub: Hub, text: string, details?: string): string {
   const ticket = nextDraftId(hub, SESSION_PREFIX);
-  return withProgress(hub, ticket, (report, start) => openSession(hub, text, report, start, ticket));
+  return withProgress(hub, ticket, (report, start) => openSession(hub, text, report, start, ticket, details));
 }
 
 // Once /flow:ticket creates the ticket, the draft tab becomes that ticket's tab.

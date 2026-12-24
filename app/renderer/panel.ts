@@ -2,7 +2,7 @@ import { ticketFromPaste } from '../../src/domains/workspace/ticket-key';
 
 import type { BoardColumn, BoardWindow } from '../board-model';
 import type { BoardUpdate, CliResult, MenuItem, SluisBridge } from '../bridge';
-import { checked, emptyPanel, onBoardClick, onBoardHover, onKey, panelHints, shown, withBoard, withQuery, withTabs } from '../panel-model';
+import { checked, emptyPanel, onBoardClick, onBoardHover, onKey, panelHints, shown, startWithDetails, toggleDetails, withBoard, withNotes, withQuery, withTabs } from '../panel-model';
 import type { Action, PanelState, Row, Step } from '../panel-model';
 
 import { drawBoard, endDrag, isDragging, watchMore } from './board-view';
@@ -50,7 +50,20 @@ function setOpening(value: boolean): void {
   query.readOnly = value;
 }
 
-async function open(row: Row): Promise<void> {
+// Once an agent has them, the details are cleared; a failed start keeps them for another try.
+function startedWith(result: CliResult, details: string | undefined): void {
+  if (!result.ok || details === undefined) return;
+  state = withNotes(state, '');
+  render();
+}
+
+async function another(ticket: string, details: string | undefined): Promise<void> {
+  const result = await sluis.another(ticket, details);
+  if (!result.ok) say(result.message, true);
+  startedWith(result, details);
+}
+
+async function open(row: Row, details?: string): Promise<void> {
   if (row.kind === 'window') {
     const result = await sluis.focusWindow(row.window.id);
     if (!result.ok) say(result.message, true);
@@ -72,8 +85,9 @@ async function open(row: Row): Promise<void> {
   say(starting[row.kind]);
   try {
     const result =
-      row.kind === 'idea' ? await sluis.idea(row.text) : row.kind === 'session' ? await sluis.session(row.text) : await sluis.open(ticket);
+      row.kind === 'idea' ? await sluis.idea(row.text) : row.kind === 'session' ? await sluis.session(row.text, details) : await sluis.open(ticket);
     say(result.ok ? '' : result.message, !result.ok);
+    startedWith(result, details);
   } finally {
     setOpening(false);
     query.focus();
@@ -101,20 +115,28 @@ async function jumpTo(result: Promise<CliResult>): Promise<void> {
 
 function perform(action: Action | undefined): void {
   if (action === undefined) return;
-  if (action.type === 'open') void open(action.row);
+  if (action.type === 'open') void open(action.row, action.details);
   else if (action.type === 'close') void close(action.ticket);
   else if (action.type === 'check') void check(action.ticket);
-  else if (action.type === 'another') void sluis.another(action.ticket);
+  else if (action.type === 'another') void another(action.ticket, action.details);
   else if (action.type === 'pr') void jumpTo(sluis.openPullRequest(action.ticket));
   else if (action.type === 'session') void jumpTo(action.windowId !== undefined ? sluis.focusWindow(action.windowId) : sluis.open(action.ticket));
   else if (action.type === 'closeWindow') void jumpTo(sluis.closeWindow(action.id));
   else sluis.hide();
 }
 
+// The keys follow what you write in: the details field while it is open, the search field after.
+function focusWriting(): void {
+  const notes = document.getElementById('notes');
+  if (state.writing) notes?.focus();
+  else if (document.activeElement === notes) query.focus();
+}
+
 function apply(step: Step): void {
   state = step.state;
   if (query.value !== state.query) query.value = state.query;
   render();
+  focusWriting();
   perform(step.action);
 }
 
@@ -150,6 +172,13 @@ const board: BoardHandlers = {
   move: (window, workspace) => void moveTo(window, workspace),
   chooseMove: window => void chooseMove(window),
   close: () => apply(onKey(state, { key: 'Backspace', meta: true })),
+  toggleDetails: () => apply({ state: toggleDetails(state), handled: true }),
+  notes: text => {
+    const wasEmpty = state.notes.trim() === '';
+    state = withNotes(state, text);
+    if (wasEmpty !== (text.trim() === '')) render();
+  },
+  startDetails: () => apply(startWithDetails(state)),
 };
 
 // A pasted link or key replaces the whole field, prefix included.
@@ -166,6 +195,8 @@ query.addEventListener('input', () => {
 });
 document.addEventListener('keydown', event => {
   const step = onKey(state, { key: event.key, meta: event.metaKey });
+  // A key for the details field goes to it untouched: a redraw now could drop the character.
+  if (!step.handled && state.writing) return;
   if (step.handled) event.preventDefault();
   apply(step);
 });

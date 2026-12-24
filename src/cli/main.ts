@@ -35,13 +35,14 @@ import {
   sessionMarker,
 } from './hub';
 import type { Hub } from './hub';
+import { detailsOption } from './details-option';
 import { approvalStore, createFlow } from './setup';
 
 const USAGE = [
   'usage: sluis open <ticket>               open or switch to the ticket\'s tab',
-  '       sluis another <ticket>            another agent terminal in the ticket\'s tab, next to the first',
+  '       sluis another <ticket> [--details <text>]   another agent terminal in the ticket\'s tab; details go with its first message',
   '       sluis idea <text>                 plan a new ticket from an idea, in a draft tab',
-  '       sluis session [text]              a tab with an agent and no ticket; text is its first message',
+  '       sluis session [text] [--details <text>]     a tab with an agent and no ticket; text is its first message',
   '       sluis go <0-9>                    switch to the tab at that place in the list; 0 is main',
   '       sluis go <workspace>              switch to that workspace, as back and forward do',
   '       sluis tabs [--json | --alfred [query]]',
@@ -213,11 +214,12 @@ function run(args: string[]): number {
     return 0;
   }
   if (command === 'another' && first) {
-    console.log(addSession(createHub(loadHubConfig()), first.toUpperCase()));
+    console.log(addSession(createHub(loadHubConfig()), first.toUpperCase(), detailsOption(args).details));
     return 0;
   }
   if (command === 'session') {
-    console.log(openSessionWithProgress(createHub(loadHubConfig()), args.slice(1).join(' ')));
+    const { rest, details } = detailsOption(args.slice(1));
+    console.log(openSessionWithProgress(createHub(loadHubConfig()), rest.join(' '), details));
     return 0;
   }
   if (command === 'idea') {

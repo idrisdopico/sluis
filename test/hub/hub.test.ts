@@ -927,6 +927,25 @@ describe('a session without a ticket', () => {
     expect(adoptTicket(hub, contextOf('SESSION-1'), { ticket: 'ABC-7', url: '' })).toBeUndefined();
     expect(sessionContext(hub, contextOf('SESSION-1'))).toContain('there is no ticket or flow for it');
   });
+
+  it('sends your details whole, line breaks and quotes, in a file the first message attaches', () => {
+    const { hub, calls } = fakeHub('new', false);
+    const details = "Seen on Safari 17 only.\n\nCheck the consent flow first. Don't touch the \"Speel\" styles.";
+    openSession(hub, '', () => undefined, () => undefined, 'SESSION-1', details);
+
+    const file = path.join(stateDir, 'details', 'SESSION-1.md');
+    expect(calls.terminals[0]?.command).toBe(`agent --model opus 'My details for this session: @${file}'`);
+    expect(fs.readFileSync(file, 'utf8')).toBe(`${details}\n`);
+    expect(listTabs(hub)[0]?.title).toBe('Seen on Safari 17 only.');
+  });
+
+  it('keeps what you typed as the first words, before the details', () => {
+    const { hub, calls } = fakeHub('new', false);
+    openSession(hub, 'Why is the playground slow?', () => undefined, () => undefined, 'SESSION-1', 'Only on preview.');
+
+    expect(calls.terminals[0]?.command).toBe(`agent --model opus 'Why is the playground slow? My details for this session: @${path.join(stateDir, 'details', 'SESSION-1.md')}'`);
+    expect(listTabs(hub)[0]?.title).toBe('Why is the playground slow?');
+  });
 });
 
 const contextOf = (ticket: string) => path.join(stateDir, 'context', `${ticket}.md`);
@@ -1178,6 +1197,16 @@ describe('opening and closing safely', () => {
 describe('another session in a ticket\'s tab', () => {
   const contextFile = () => path.join(stateDir, 'context', 'ABC-1.md');
   const sessions = (hub: Hub) => listTabs(hub)[0]?.sessions?.map(session => [session.number, session.windowId, session.status, session.detail]);
+
+  it('gives another agent your details in its first message, in a file of its own', () => {
+    const { hub, calls } = fakeHub('building', true);
+    openTab(hub, 'ABC-1');
+    addSession(hub, 'ABC-1', 'Look at the\nflaky e2e first.');
+
+    const file = path.join(stateDir, 'details', 'ABC-1.2.md');
+    expect(calls.terminals[1]?.command).toBe(`agent --model opus 'My details for this session: @${file}'`);
+    expect(fs.readFileSync(file, 'utf8')).toBe('Look at the\nflaky e2e first.\n');
+  });
 
   it('starts another agent terminal on the tab\'s workspace, with its own number', () => {
     const { hub, calls } = fakeHub('building', true);

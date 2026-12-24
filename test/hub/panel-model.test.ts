@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { boardColumns } from '../../app/board-model';
 import type { BoardWindow } from '../../app/board-model';
-import { checked, creates, emptyPanel, onBoardClick, onBoardHover, onKey, panelHints, searching, shown, withBoard, withQuery, withTabs } from '../../app/panel-model';
+import { checked, creates, detailsTarget, emptyPanel, onBoardClick, onBoardHover, onKey, panelHints, searching, shown, withBoard, withNotes, withQuery, withTabs } from '../../app/panel-model';
 import type { PanelState } from '../../app/panel-model';
 import type { TabView } from '../../src/domains/status';
 
@@ -75,6 +75,44 @@ describe('the board', () => {
     for (const key of ['p', 'Backspace']) expect(press(home, key, true).action).toBeUndefined();
     expect(panelHints(home)).toContain('⌘N New session');
     expect(panelHints(home)).not.toContain('⌘N Another agent');
+  });
+
+  describe('details for an agent', () => {
+    const writing = (state: PanelState, notes: string): PanelState => withNotes(press(state, 'd', true).state, notes);
+
+    it('opens with ⌘D, and lets every key but ⌘⏎ and esc reach the field, arrows and ⏎ too', () => {
+      const open = writing(board(), 'Line one');
+      expect(open.writing).toBe(true);
+      for (const key of ['ArrowLeft', 'ArrowDown', 'Enter', 'a', 'Backspace']) expect(press(open, key).handled).toBe(false);
+      expect(press(open, 'ArrowRight').state.board).toBe(open.board);
+      expect(panelHints(open)).toEqual(['⌘⏎ Start with details', 'esc Close details']);
+    });
+
+    it('starts another agent in the selected ticket with ⌘⏎', () => {
+      const step = press(writing(board(), '  Check the e2e first.\n'), 'Enter', true);
+      expect(step.action).toEqual({ type: 'another', ticket: 'ABC-1', details: 'Check the e2e first.' });
+      expect(step.state.writing).toBe(false);
+      expect(step.state.notes).toBe('  Check the e2e first.\n');
+    });
+
+    it('starts a new session from main, and says so', () => {
+      const home = writing(at(board(), 0, -1), 'Why is CI slow?');
+      expect(detailsTarget(home)).toBe('Starts a new session');
+      expect(press(home, 'Enter', true).action).toEqual({ type: 'open', row: { kind: 'session', text: '' }, details: 'Why is CI slow?' });
+    });
+
+    it('starts nothing without details, and keeps them when esc closes the field', () => {
+      expect(press(writing(board(), '   '), 'Enter', true).action).toBeUndefined();
+      const closed = press(writing(board(), 'Keep me'), 'Escape').state;
+      expect([closed.writing, closed.notes]).toEqual([false, 'Keep me']);
+      expect(press(closed, 'd', true).state.notes).toBe('Keep me');
+    });
+
+    it('keeps the selection while the pointer moves over the board, so the target stays put', () => {
+      const open = writing(board(), 'Notes');
+      expect(at(open, 0, -1)).toBe(open);
+      expect(detailsTarget(open)).toBe('Starts another agent in ABC-1');
+    });
   });
 
   it('hides on esc, and lets every other key reach the search field', () => {

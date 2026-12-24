@@ -2,6 +2,7 @@ import type { TabStatus } from '../../src/domains/status';
 
 import { columnsOutOfView, windowName } from '../board-model';
 import type { BoardColumn, BoardWindow, Create } from '../board-model';
+import { detailsTarget } from '../panel-model';
 import type { PanelState } from '../panel-model';
 
 import { SVG, checkChips, element, jumpButtons, stageBar } from './draw';
@@ -24,7 +25,39 @@ export type BoardHandlers = {
   chooseMove: (window: BoardWindow) => void;
   // ⌘⌫ on what is selected: a window asks first, a tab runs its close check.
   close: () => void;
+  toggleDetails: () => void;
+  notes: (text: string) => void;
+  startDetails: () => void;
 };
+
+// One field for every redraw: a new one would drop the caret and the focus while you type.
+const notesField = element('textarea', 'notes');
+notesField.id = 'notes';
+notesField.spellcheck = true;
+let onNotes: (text: string) => void = () => undefined;
+notesField.addEventListener('input', () => onNotes(notesField.value));
+
+function detailsButton(state: PanelState, on: BoardHandlers): HTMLButtonElement {
+  const button = action('Details ⌘D', on.toggleDetails);
+  button.setAttribute('aria-pressed', String(state.writing));
+  button.setAttribute('aria-controls', 'notes');
+  return button;
+}
+
+function notesBlock(state: PanelState, on: BoardHandlers): HTMLElement {
+  onNotes = on.notes;
+  if (notesField.value !== state.notes) notesField.value = state.notes;
+  const block = element('div', 'notes-block');
+  const label = element('label', '', 'Details for the agent');
+  label.htmlFor = 'notes';
+  const start = action('Start agent ⌘⏎', on.startDetails);
+  start.className = 'start';
+  start.disabled = state.notes.trim() === '';
+  const row = element('div', 'notes-row');
+  row.append(element('span', 'note', detailsTarget(state)), start);
+  block.append(label, notesField, row);
+  return block;
+}
 
 // A redraw while dragging would drop the icon being dragged.
 let dragging = false;
@@ -195,6 +228,17 @@ function action(label: string, onClick: () => void): HTMLButtonElement {
 }
 
 function drawDetails(details: HTMLElement, state: PanelState, icons: Record<string, string>, on: BoardHandlers): void {
+  const typing = document.activeElement === notesField;
+  const caret = [notesField.selectionStart, notesField.selectionEnd] as const;
+  fillDetails(details, state, icons, on);
+  if (state.writing) details.append(notesBlock(state, on));
+  if (typing && state.writing) {
+    notesField.focus();
+    notesField.setSelectionRange(...caret);
+  }
+}
+
+function fillDetails(details: HTMLElement, state: PanelState, icons: Record<string, string>, on: BoardHandlers): void {
   const { board } = state;
   const column = board.columns[board.column];
   const window = column?.windows[board.row];
@@ -205,7 +249,7 @@ function drawDetails(details: HTMLElement, state: PanelState, icons: Record<stri
     const facts = element('dl', 'facts');
     fact(facts, CREATE_TERM[create.kind], createSubject(create));
     const actions = element('div', 'actions');
-    actions.append(action(CREATE_NAME[create.kind], () => on.open(board.column, board.row)));
+    actions.append(action(CREATE_NAME[create.kind], () => on.open(board.column, board.row)), detailsButton(state, on));
     details.append(facts, element('p', 'note', CREATE_DETAIL[create.kind]), actions);
     return;
   }
@@ -245,6 +289,7 @@ function drawDetails(details: HTMLElement, state: PanelState, icons: Record<stri
     actions.append(action(column.kind === 'home' ? 'Go to main' : 'Go to tab', () => on.open(board.column, -1)));
     if (tab !== undefined) actions.append(action('Close tab', on.close));
   }
+  actions.append(detailsButton(state, on));
   details.append(actions);
 }
 

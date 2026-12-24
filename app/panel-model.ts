@@ -20,13 +20,16 @@ export type PanelState = {
   // Every workspace with its windows, as the app last sent them; `board` shows those the text names.
   columns: readonly BoardColumn[];
   board: BoardState;
+  // The details field in the card: open or not, and what is in it, kept when it closes.
+  writing: boolean;
+  notes: string;
 };
 
 export type Action =
-  | { type: 'open'; row: Row }
+  | { type: 'open'; row: Row; details?: string }
   | { type: 'close'; ticket: string }
   | { type: 'check'; ticket: string }
-  | { type: 'another'; ticket: string }
+  | { type: 'another'; ticket: string; details?: string }
   | { type: 'pr'; ticket: string }
   | { type: 'session'; ticket: string; windowId?: string }
   | { type: 'closeWindow'; id: string }
@@ -38,7 +41,7 @@ export type Key = { key: string; meta: boolean };
 
 const TICKET = /^[A-Z][A-Z0-9]+-\d+$/;
 
-export const emptyPanel: PanelState = { tabs: [], query: '', prefix: '', opening: false, startOnCurrent: false, columns: [], board: emptyBoard };
+export const emptyPanel: PanelState = { tabs: [], query: '', prefix: '', opening: false, startOnCurrent: false, columns: [], board: emptyBoard, writing: false, notes: '' };
 
 // The pre-filled prefix alone is not a search yet.
 function typed(state: PanelState): string {
@@ -97,7 +100,7 @@ export function withQuery(state: PanelState, query: string): PanelState {
 
 export function shown(state: PanelState, prefix: string, here: string | undefined): PanelState {
   if (state.opening) return state;
-  const base = { ...without(state, 'confirm', 'checking', 'here'), prefix, query: prefix, startOnCurrent: true, ...(here !== undefined ? { here } : {}) };
+  const base = { ...without(state, 'confirm', 'checking', 'here'), prefix, query: prefix, startOnCurrent: true, writing: false, ...(here !== undefined ? { here } : {}) };
   return { ...base, board: boardStart({ ...state.board, columns: boardView(base) }, here) };
 }
 
@@ -167,9 +170,45 @@ function boardClose(state: PanelState): Step {
 
 const ARROWS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] as const;
 
+export function toggleDetails(state: PanelState): PanelState {
+  return { ...without(state, 'confirm'), writing: !state.writing };
+}
+
+export function withNotes(state: PanelState, notes: string): PanelState {
+  return { ...state, notes };
+}
+
+// The details go to another agent in a ticket's tab, and start a new session anywhere else.
+function detailsTicket(state: PanelState): string | undefined {
+  const tab = selectedColumn(state.board)?.tab;
+  return tab !== undefined && tab.draft === undefined ? tab.task.ticket : undefined;
+}
+
+export function detailsTarget(state: PanelState): string {
+  const ticket = detailsTicket(state);
+  return ticket !== undefined ? `Starts another agent in ${ticket}` : 'Starts a new session';
+}
+
+// The notes stay until the start succeeds: a failed start must not lose a long text.
+export function startWithDetails(state: PanelState): Step {
+  const details = state.notes.trim();
+  if (details === '' || state.opening) return { state, handled: true };
+  const next = { ...state, writing: false };
+  const ticket = detailsTicket(state);
+  if (ticket !== undefined) return { state: next, action: { type: 'another', ticket, details }, handled: true };
+  const create = selectedColumn(state.board)?.create?.[state.board.row + 1];
+  const text = create?.kind === 'session' || create?.kind === 'idea' ? create.text : '';
+  return { state: next, action: { type: 'open', row: { kind: 'session', text }, details }, handled: true };
+}
+
 // Any key the board does not use goes on to the search field.
 export function onKey(before: PanelState, { key, meta }: Key): Step {
   const state = { ...before, startOnCurrent: false };
+  if (state.writing) {
+    if (key === 'Escape' || (meta && key.toLowerCase() === 'd')) return { state: { ...state, writing: false }, handled: true };
+    if (meta && key === 'Enter') return startWithDetails(state);
+    return { state, handled: false };
+  }
   const arrow = ARROWS.find(candidate => candidate === key);
   if (arrow !== undefined) return { state: { ...without(state, 'confirm', 'checking'), board: moveSelection(state.board, arrow) }, handled: true };
   if (state.opening) return { state, handled: true };
@@ -178,6 +217,7 @@ export function onKey(before: PanelState, { key, meta }: Key): Step {
   if (!meta) return { state, handled: false };
   const column = selectedColumn(state.board);
   const tab = column?.tab;
+  if (key.toLowerCase() === 'd' && column !== undefined) return { state: toggleDetails(state), handled: true };
   if (column?.kind === 'home' && ['t', 'n'].includes(key.toLowerCase())) {
     return { state, action: { type: 'open', row: { kind: 'session', text: '' } }, handled: true };
   }
@@ -189,8 +229,9 @@ export function onKey(before: PanelState, { key, meta }: Key): Step {
 }
 
 // The pointer over a window or a tile selects it, so the card beside the board describes it.
+// While you write details the pointer leaves the selection alone: it says where they go.
 export function onBoardHover(state: PanelState, column: number, row: number): PanelState {
-  if (state.board.column === column && state.board.row === row) return state;
+  if (state.writing || (state.board.column === column && state.board.row === row)) return state;
   return { ...without(state, 'confirm', 'checking'), startOnCurrent: false, board: select(state.board, column, row) };
 }
 
@@ -206,7 +247,8 @@ export function panelHints(state: PanelState): string[] {
   if (state.confirm !== undefined) return [`⏎ Close ${state.confirm.ticket}`, 'esc Keep it open'];
   const closing = state.board.confirm === undefined ? undefined : state.board.columns.flatMap(column => column.windows).find(window => window.id === state.board.confirm);
   if (closing !== undefined) return [`⏎ Close ${closing.app}`, 'esc Keep it open'];
+  if (state.writing) return ['⌘⏎ Start with details', 'esc Close details'];
   const last = searching(state) ? 'esc Clear' : 'Type to search or start a ticket';
-  if (selectedColumn(state.board)?.kind === 'home') return ['⏎ Open', '← → ↑ ↓ Move', '⌘N New session', last];
-  return ['⏎ Open', '← → ↑ ↓ Move', '⌘P PR', '⌘T Agent', '⌘N Another agent', '⌘⌫ Close', last];
+  if (selectedColumn(state.board)?.kind === 'home') return ['⏎ Open', '← → ↑ ↓ Move', '⌘N New session', '⌘D Details', last];
+  return ['⏎ Open', '← → ↑ ↓ Move', '⌘P PR', '⌘T Agent', '⌘N Another agent', '⌘D Details', '⌘⌫ Close', last];
 }

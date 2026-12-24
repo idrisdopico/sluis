@@ -456,9 +456,9 @@ describe('followFocus', () => {
   });
 
   it('brings any other app to you as well', () => {
-    const { hub } = fakeHub('building', true, false, { windows: [win('s-1', 'main', 'Slack')], focusedWorkspace: 'main', focusedWindow: 's-1' });
+    const { hub } = fakeHub('building', true, false, { windows: [win('s-1', 'ABC-2', 'Slack')], focusedWorkspace: 'ABC-2', focusedWindow: 's-1' });
 
-    expect(followFocus(hub, 'ABC-1', 'main', NOW)).toBe('Moved the Slack window to ABC-1.');
+    expect(followFocus(hub, 'ABC-1', 'ABC-2', NOW)).toBe('Moved the Slack window to ABC-1.');
     expect([machine.windows[0]?.workspace, machine.focusedWorkspace]).toEqual(['ABC-1', 'ABC-1']);
   });
 
@@ -475,11 +475,19 @@ describe('followFocus', () => {
     expect([machine.focusedWorkspace, machine.focusedWindow]).toEqual(['ABC-1', 't-1']);
   });
 
-  it('brings a terminal of your own, one on main, like any other window', () => {
-    const { hub } = fakeHub('building', true, false, { windows: [win('t-9', 'main', 'iTerm2')], focusedWorkspace: 'main', focusedWindow: 't-9' });
+  it('leaves a window on main there and takes you to main', () => {
+    const { hub, calls } = fakeHub('building', true, false, { windows: [win('s-1', 'main', 'Slack')], focusedWorkspace: 'main', focusedWindow: 's-1' });
+
+    expect(followFocus(hub, 'ABC-1', 'main', NOW)).toBe('Went to main: the Slack window stays there.');
+    expect(calls.moved).toEqual([]);
+    expect([machine.windows[0]?.workspace, machine.focusedWorkspace]).toEqual(['main', 'main']);
+  });
+
+  it('brings a terminal of your own, one not on a tab, like any other window', () => {
+    const { hub } = fakeHub('building', true, false, { windows: [win('t-9', 'SIDE', 'iTerm2')], focusedWorkspace: 'SIDE', focusedWindow: 't-9' });
     tabOn(hub, 'ABC-2');
 
-    expect(followFocus(hub, 'ABC-1', 'main', NOW)).toBe('Moved the iTerm2 window to ABC-1.');
+    expect(followFocus(hub, 'ABC-1', 'SIDE', NOW)).toBe('Moved the iTerm2 window to ABC-1.');
   });
 
   it('leaves a window you dragged to your other monitor there', () => {
@@ -494,10 +502,10 @@ describe('followFocus', () => {
   it('sends a window that followed you back where it came from when the tab closes, instead of closing it', () => {
     const { hub, calls } = fakeHub('ready', true);
     openTab(hub, 'ABC-1');
-    machine.windows = [...machine.windows, win('s-1', 'main', 'Slack')];
-    machine.focusedWorkspace = 'main';
+    machine.windows = [...machine.windows, win('s-1', 'SIDE', 'Slack')];
+    machine.focusedWorkspace = 'SIDE';
     machine.focusedWindow = 's-1';
-    followFocus(hub, 'ABC-1', 'main', Date.now() + 10_000);
+    followFocus(hub, 'ABC-1', 'SIDE', Date.now() + 10_000);
     expect(machine.windows.find(w => w.id === 's-1')?.workspace).toBe('ABC-1');
 
     closeTab(hub, 'ABC-1');

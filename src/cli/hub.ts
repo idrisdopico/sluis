@@ -104,7 +104,8 @@ const OWN_FOCUS_MS = 2000;
 // was there. Every switch you make yourself goes through Sluis and leaves a mark, so this one did
 // not come from you. The window comes to you, since it shows what you clicked (a link clicked in
 // the terminal opens in the browser's last window too). Another session's agent terminal stays
-// with its session: you go back, to that app's window here when there is one.
+// with its session: you go back, to that app's window here when there is one. A window on main stays
+// there, since that is where you keep it: you go to main instead.
 export function followFocus(hub: Hub, from: string | undefined, to: string | undefined, now = Date.now()): string {
   if (from === undefined || to === undefined || from === '' || from === to) return 'Nothing to follow.';
   const marked = Number(readIfPresent(ownFocusFile(hub.config.stateDir)) ?? 0);
@@ -115,6 +116,7 @@ export function followFocus(hub: Hub, from: string | undefined, to: string | und
   const windows = hub.windows.windows();
   const focused = windows.find(window => window.id === hub.windows.focusedWindow());
   if (focused === undefined || focused.workspace !== to) return 'No window took the focus there.';
+  if (to === MAIN_WORKSPACE) return `Went to ${MAIN_WORKSPACE}: the ${focused.app} window stays there.`;
   const agentTerminal = focused.app === hub.terminal.appName && hub.tabs.list().some(tab => tab.workspace === to);
   if (agentTerminal) {
     const here = windows.find(window => window.workspace === from && window.app === focused.app);
